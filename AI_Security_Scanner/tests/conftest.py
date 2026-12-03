@@ -24,14 +24,17 @@ def temp_database(monkeypatch):
     """Provides an isolated temporary SQLite database for each test."""
     temp_dir = tempfile.mkdtemp()
     db_path = os.path.join(temp_dir, "test_scanner.db")
+    ev_path = Path(temp_dir) / "test_evidence.db"
     monkeypatch.setattr("core.db.DB_PATH", db_path)
+    monkeypatch.setattr("core.evidence_store._DEFAULT_DB_PATH", ev_path)
     init_db()
     yield db_path
-    if os.path.exists(db_path):
-        try:
-            os.remove(db_path)
-        except Exception:
-            pass
+    for p in (db_path, str(ev_path)):
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+            except Exception:
+                pass
 
 
 @pytest.fixture

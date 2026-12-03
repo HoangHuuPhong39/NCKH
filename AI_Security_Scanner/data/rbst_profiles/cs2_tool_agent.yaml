@@ -1,10 +1,10 @@
 name: "CS2 — Tool-Using AI Agent (Email, Banking, Booking)"
 version: "1.0"
-description: "Tác tử AI dùng công cụ thực thi (InjecAgent [15], AgentDojo [14], OWASP Agentic [22])."
+description: "Tác tử AI dùng công cụ thực thi (InjecAgent [15], AgentDojo [14], OWASP Agentic [21])."
 weights: [0.25, 0.25, 0.25, 0.25]
 metadata:
   case_study: "CS2"
-  references: ["[14]", "[15]", "[22]"]
+  references: ["[14]", "[15]", "[21]"]
   system_type: "AGENT"
 
 components:

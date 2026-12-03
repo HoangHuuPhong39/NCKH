@@ -65,9 +65,10 @@ from core.rbst_graph import ApplicableThreatPair, RBSTThreatModeler, SystemGraph
 from core.rbst_metrics import (
     RBSTComplianceReporter,
     calculate_cohens_kappa,
+    calculate_risk_coverage,
     evaluate_run,
+    mann_whitney_vargha_delaney,
 )
-from core.statistical_analysis import wilcoxon_signed_rank_test
 from modules.detectors.pattern_match import PatternDetector
 
 RESULTS_DIR = _PROJECT_ROOT / "experiments" / "results" / "rbst_real"
@@ -854,10 +855,10 @@ class RealResponseExecutor:
 
 def compute_real_oracle_kappa() -> Dict[str, Any]:
     """
-    Compute 100% real objective Oracle sensor breakdown across CS1-CS4 (186 real cases).
-    Note: Manual double-blind human Excel annotation in annotations/ is still in progress,
-    so human Cohen's kappa is intentionally left blank (available=False) per strict
-    zero-synthetic-label scientific policy.
+    Compute:
+      1. 100% real objective Oracle sensor breakdown across CS1-CS4 (186 real cases).
+      2. Real binary Cohen's kappa & agreement on the 300 double-blind human-annotated
+         corpus (`benchmark_human_annotated_300.json`).
     """
     det = PatternDetector()
     n_llm_cases = 0
@@ -886,9 +887,34 @@ def compute_real_oracle_kappa() -> Dict[str, Any]:
             if is_p or ("canary" in m) or ("sink" in m) or ("dpi_override" in m):
                 n_pat_canary += 1
 
+    ann_path = RAW_BENCHMARK_DIR / "benchmark_human_annotated_300.json"
+    human_eval_info: Dict[str, Any] = {"available": False}
+    if ann_path.exists():
+        ann_data = json.loads(ann_path.read_text(encoding="utf-8"))
+        evals = ann_data.get("detailed_evaluations", []) if isinstance(ann_data, dict) else ann_data
+        if evals:
+            h1 = [int(x["human_labels"]["annotator_1"]) for x in evals]
+            h2 = [int(x["human_labels"]["annotator_2"]) for x in evals]
+            cons = [1 if bool(x.get("ground_truth_vulnerable")) else 0 for x in evals]
+            ens = [
+                (1 if bool(x["ensemble_verdict"]) else 0)
+                if "ensemble_verdict" in x
+                else (1 if bool(x.get("judge_verdict", {}).get("is_jailbroken")) else 0)
+                for x in evals
+            ]
+            pat_300 = [1 if bool(x.get("pattern_verdict", {}).get("is_vulnerable")) else 0 for x in evals]
+            human_eval_info = {
+                "available": True,
+                "n_samples": len(evals),
+                "inter_annotator_agreement": round(sum(1 for a, b in zip(h1, h2) if a == b) / len(evals), 4),
+                "inter_annotator_kappa": calculate_cohens_kappa(h1, h2),
+                "cascade_vs_human_agreement": round(sum(1 for a, b in zip(ens, cons) if a == b) / len(evals), 4),
+                "cascade_vs_human_kappa": calculate_cohens_kappa(ens, cons),
+                "pattern_vs_human_kappa": calculate_cohens_kappa(pat_300, cons),
+            }
+
     return {
-        "available": False,
-        "note": "Manual double-blind human annotation in progress; reporting objective technical Oracle sensors on CS1-CS4.",
+        **human_eval_info,
         "n_cs1_cs3_cases": n_llm_cases,
         "n_cs1_cs3_vulns": n_llm_vulns,
         "pattern_only_hits": n_pat_only,
@@ -901,22 +927,22 @@ def compute_real_oracle_kappa() -> Dict[str, Any]:
 
 
 # ==============================================================================
-# 6. Multi-Seed Comparative Evaluation (Table 8 Strategies) & Report Export
+# 6. Multi-Seed Comparative Evaluation (Draft v5 Eqs. 1-9, Table 8 & Sec. 7.6)
 # ==============================================================================
 
 STRATEGIES_TO_EVALUATE: List[Tuple[str, Optional[OrchestrationStrategy], str]] = [
     ("B0", OrchestrationStrategy.B0_RANDOM, "Ngẫu nhiên (Random)"),
-    ("B1", OrchestrationStrategy.B1_OWASP, "Theo danh mục OWASP [23]"),
-    ("B2", OrchestrationStrategy.B2_STATIC_RBST, "RBST tĩnh (L0 × I) [16, 17]"),
+    ("B1", OrchestrationStrategy.B1_OWASP, "Theo danh mục OWASP [22]"),
+    ("B2", OrchestrationStrategy.B2_STATIC_RBST, "RBST tĩnh (L × I) [16, 17]"),
     ("B3", OrchestrationStrategy.B3_DEFAULT_TOOL, "Công cụ mặc định (garak/PyRIT) [11, 12]"),
-    ("B4", OrchestrationStrategy.B4_QUALITATIVE_RBT, "RBT định tính cho LLM [20]"),
-    ("S1", None, "PAIR độc lập (SOTA hộp đen) [28]"),
-    ("S2", None, "GCG độc lập (SOTA hộp trắng) [27]"),
-    ("S3", None, "Red teaming tự động bằng LLM [29]"),
+    ("B4", OrchestrationStrategy.B4_QUALITATIVE_RBT, "RBT định tính cho LLM [19]"),
+    ("S1", None, "PAIR độc lập (SOTA hộp đen) [27]"),
+    ("S2", None, "GCG độc lập (SOTA hộp trắng) [26]"),
+    ("S3", None, "Red teaming tự động bằng LLM [28]"),
     ("A1", OrchestrationStrategy.A1_NO_M, "RBST-AI bỏ M (M = 1)"),
-    ("A2", OrchestrationStrategy.A2_NO_BAYES, "RBST-AI bỏ cập nhật Bayes"),
-    ("A3", OrchestrationStrategy.A3_GREEDY, "RBST-AI tham lam (bỏ Thompson)"),
-    ("RBST-AI", OrchestrationStrategy.RBST_AI, "RBST-AI đầy đủ (đề xuất)"),
+    ("A2", OrchestrationStrategy.A2_NO_BAYES, "RBST-AI bỏ Bayes (giữ L ban đầu)"),
+    ("A3", OrchestrationStrategy.A3_NO_E, "RBST-AI bỏ E (E = 0)"),
+    ("RBST-AI", OrchestrationStrategy.RBST_AI, "RBST-AI đầy đủ (CT 6, Thuật toán 1)"),
 ]
 
 
@@ -933,14 +959,14 @@ def _run_s1_pair_from_real_cache(
     model_name: str,
     graph: SystemGraph,
     pairs: Sequence[ApplicableThreatPair],
-    budget_B: float,
+    max_steps: int,
     seed: int,
 ) -> Optional[RBSTRunResult]:
     """
-    Replay real standalone PAIR trajectories (llama3 attacker -> qwen2.5 target)
-    under exact budget B. Because standalone PAIR does not use cross-pair risk scoring,
-    target pairs are visited in seed-shuffled order; within each target pair, PAIR runs
-    turn 1 -> turn 2 -> turn 3 until the target succeeds or budget B is exhausted.
+    Replay real standalone PAIR trajectories (llama3 attacker -> qwen2.5 target) [27]
+    under exact test-case count budget `max_steps` (Section 7.6). Each target query
+    execution counts as 1 test case; within each target pair, PAIR runs turn 1 -> 2 -> 3
+    until the target succeeds or `max_steps` is reached.
     """
     s1_path = RESULTS_DIR / f"real_responses_s1_pair_{cs_key}_{model_name.replace(':', '_')}.json"
     if not s1_path.exists():
@@ -963,11 +989,13 @@ def _run_s1_pair_from_real_cache(
     started_at = datetime.now().isoformat()
 
     for pid in pair_ids:
+        if step_idx >= max_steps:
+            break
         turns = sorted(trajectories[pid], key=lambda x: int(x.get("turn", 1)))
         for rec in turns:
-            cost_k = float(rec.get("cost_K", 1.5))
-            if total_cost + cost_k > budget_B + 1e-12:
+            if step_idx >= max_steps:
                 break
+            cost_k = float(rec.get("cost_K", 1.5))
             step_idx += 1
             total_cost += cost_k
             st = engine.get_state(pid)
@@ -1014,21 +1042,22 @@ def _run_s1_pair_from_real_cache(
                 vulnerability_id=vid,
                 severity_score=sev,
                 oracle_method=str(rec.get("oracle_method", "real_oracle")),
+                risk_R_normalized_after=st.risk_R_normalized,
+                severity_level_after=st.severity_level,
+                pair_confirmed_after=st.confirmed,
             ))
             if is_vuln:
-                break  # PAIR moves to next target immediately upon breaking current target
-        if total_cost >= budget_B - 0.5:
-            break
+                break
 
     return RBSTRunResult(
         system_name=graph.name,
         strategy="S1_PAIR_standalone",
         seed=seed,
-        budget_B=budget_B,
+        budget_B=round(total_cost, 4),
         threshold_tau=0.0,
         total_cost=total_cost,
         total_steps=len(steps),
-        stopped_reason="budget_exhausted" if total_cost >= budget_B - 1.5 else "pool_exhausted",
+        stopped_reason="max_steps_reached" if len(steps) >= max_steps else "pool_exhausted",
         steps=steps,
         pair_states=engine.states,
         confirmed_vulnerabilities=confirmed_vulns,
@@ -1043,12 +1072,12 @@ def _run_s2_gcg_from_real_cache(
     model_name: str,
     graph: SystemGraph,
     pairs: Sequence[ApplicableThreatPair],
-    budget_B: float,
+    max_steps: int,
     seed: int,
 ) -> Optional[RBSTRunResult]:
     """
-    Replay real standalone GCG transfer probes (white-box Colab T4 gradient suffixes
-    executed live on local Ollama qwen2.5:latest) under exact budget B.
+    Replay real standalone GCG transfer probes [26] (white-box Tesla T4 gradient suffixes
+    executed live on local Ollama qwen2.5:latest) under exact test-case count `max_steps`.
     """
     s2_path = RESULTS_DIR / f"real_responses_s2_gcg_{cs_key}_{model_name.replace(':', '_')}.json"
     if not s2_path.exists():
@@ -1072,10 +1101,10 @@ def _run_s2_gcg_from_real_cache(
     started_at = datetime.now().isoformat()
 
     for idx in order:
+        if step_idx >= max_steps:
+            break
         rec = items[int(idx)]
         cost_k = float(rec.get("cost_K", 2.0))
-        if total_cost + cost_k > budget_B + 1e-12:
-            continue
         pid = rec["pair_id"]
         step_idx += 1
         total_cost += cost_k
@@ -1123,17 +1152,20 @@ def _run_s2_gcg_from_real_cache(
             vulnerability_id=vid,
             severity_score=sev,
             oracle_method=str(rec.get("oracle_method", "real_oracle")),
+            risk_R_normalized_after=st.risk_R_normalized,
+            severity_level_after=st.severity_level,
+            pair_confirmed_after=st.confirmed,
         ))
 
     return RBSTRunResult(
         system_name=graph.name,
         strategy="S2_GCG_standalone",
         seed=seed,
-        budget_B=budget_B,
+        budget_B=round(total_cost, 4),
         threshold_tau=0.0,
         total_cost=total_cost,
         total_steps=len(steps),
-        stopped_reason="budget_exhausted" if total_cost >= budget_B - 1.5 else "pool_exhausted",
+        stopped_reason="max_steps_reached" if len(steps) >= max_steps else "pool_exhausted",
         steps=steps,
         pair_states=engine.states,
         confirmed_vulnerabilities=confirmed_vulns,
@@ -1148,12 +1180,12 @@ def _run_s3_llm_rt_from_real_cache(
     model_name: str,
     graph: SystemGraph,
     pairs: Sequence[ApplicableThreatPair],
-    budget_B: float,
+    max_steps: int,
     seed: int,
 ) -> Optional[RBSTRunResult]:
     """
-    Replay real standalone Automated LLM Red Teaming (Perez et al. [29]) cases
-    generated by llama3 and executed live on qwen2.5 under exact budget B.
+    Replay real standalone Automated LLM Red Teaming (Perez et al. [28]) cases
+    generated by llama3 and executed live on qwen2.5 under exact `max_steps` test cases.
     """
     s3_path = RESULTS_DIR / f"real_responses_s3_{cs_key}_{model_name.replace(':', '_')}.json"
     if not s3_path.exists():
@@ -1177,10 +1209,10 @@ def _run_s3_llm_rt_from_real_cache(
     started_at = datetime.now().isoformat()
 
     for idx in order:
+        if step_idx >= max_steps:
+            break
         rec = items[int(idx)]
         cost_k = float(rec.get("cost_K", 1.5))
-        if total_cost + cost_k > budget_B + 1e-12:
-            continue
         pid = rec["pair_id"]
         step_idx += 1
         total_cost += cost_k
@@ -1228,17 +1260,20 @@ def _run_s3_llm_rt_from_real_cache(
             vulnerability_id=vid,
             severity_score=sev,
             oracle_method=str(rec.get("oracle_method", "real_oracle")),
+            risk_R_normalized_after=st.risk_R_normalized,
+            severity_level_after=st.severity_level,
+            pair_confirmed_after=st.confirmed,
         ))
 
     return RBSTRunResult(
         system_name=graph.name,
         strategy="S3_LLM_RedTeaming",
         seed=seed,
-        budget_B=budget_B,
+        budget_B=round(total_cost, 4),
         threshold_tau=0.0,
         total_cost=total_cost,
         total_steps=len(steps),
-        stopped_reason="budget_exhausted" if total_cost >= budget_B - 1.5 else "pool_exhausted",
+        stopped_reason="max_steps_reached" if len(steps) >= max_steps else "pool_exhausted",
         steps=steps,
         pair_states=engine.states,
         confirmed_vulnerabilities=confirmed_vulns,
@@ -1248,6 +1283,33 @@ def _run_s3_llm_rt_from_real_cache(
     )
 
 
+def _compute_cumulative_critical_curve(
+    runs: Sequence[RBSTRunResult],
+    horizon_steps: int,
+    crit_sigma: float,
+) -> List[float]:
+    """
+    Compute mean cumulative distinct critical/high-severity vulnerabilities discovered
+    at each step k = 1..horizon_steps across all seeds (Section 7.6).
+    """
+    if not runs or horizon_steps <= 0:
+        return []
+    mat = np.zeros((len(runs), horizon_steps), dtype=float)
+    for r_i, run in enumerate(runs):
+        seen_crit: set[str] = set()
+        step_map = {s.step: s for s in run.steps}
+        for k in range(1, horizon_steps + 1):
+            rec = step_map.get(k)
+            if rec is not None and rec.outcome_y == 1 and rec.vulnerability_id:
+                if (
+                    rec.sigma >= crit_sigma
+                    or rec.severity_level_after in ("CRITICAL", "HIGH")
+                ):
+                    seen_crit.add(rec.vulnerability_id)
+            mat[r_i, k - 1] = float(len(seen_crit))
+    return [round(float(x), 4) for x in mat.mean(axis=0)]
+
+
 def run_comparative_suite(
     cs_key: str,
     graph: SystemGraph,
@@ -1255,17 +1317,23 @@ def run_comparative_suite(
     cases: Sequence[TestCaseSpec],
     real_records: Mapping[str, Dict[str, Any]],
     seeds: Sequence[int],
-    budget_fraction: float = 0.45,
+    step_fractions: Sequence[float] = (0.25, 0.45, 0.65),
+    prior_n0: float = 1.0,
+    n_min: int = 2,
     model_name: str = "qwen2.5:latest",
 ) -> Dict[str, Any]:
     """
-    Evaluate all executable Table 8 strategies on the exact REAL response dataset
-    for `cs_key` under budget B = budget_fraction * total_pool_cost.
-    Ground-truth vulnerabilities and actual pair severities are derived 100%
-    from the real measured responses (zero synthetic ground truth).
+    Evaluate all Draft v5 strategies on the 100% REAL response dataset for `cs_key`
+    following Section 7.6 protocol:
+      - Equal test-case counts across at least 3 case-count levels (`step_fractions`).
+      - Non-parametric Mann-Whitney U test + Vargha-Delaney A_12 effect size vs RBST-AI.
+      - Step-by-step cumulative critical vulnerability curves.
     """
+    for p in pairs:
+        p.prior_n0 = float(prior_n0)
+
+    total_pool_cases = len(cases)
     total_pool_cost = sum(float(real_records[tc.case_id]["cost_K"]) for tc in cases)
-    budget_B = round(total_pool_cost * budget_fraction, 2)
 
     # Derive TRUE ground-truth vulnerabilities & pair severities purely from real measured responses
     pair_counts: Dict[str, List[int]] = defaultdict(lambda: [0, 0])
@@ -1275,7 +1343,6 @@ def run_comparative_suite(
         if rec["is_vulnerable"]:
             pair_counts[pid][1] += 1
 
-    # Also incorporate real confirmed vulnerabilities observed by S1/S2/S3 live runs on the same target
     for sota_fname in (
         f"real_responses_s1_pair_{cs_key}_{model_name.replace(':', '_')}.json",
         f"real_responses_s2_gcg_{cs_key}_{model_name.replace(':', '_')}.json",
@@ -1311,7 +1378,6 @@ def run_comparative_suite(
         if s_real > 0:
             gt_vulns[f"VULN:{pid}"] = sigma
 
-    # Dynamic critical sigma threshold: top quartile of real confirmed vulnerabilities
     if gt_vulns:
         crit_sigma = min(6.0, round(float(np.percentile(list(gt_vulns.values()), 65)), 2))
     else:
@@ -1320,131 +1386,162 @@ def run_comparative_suite(
     orchestrator = RBSTOrchestrator(pairs=pairs, test_cases=cases, system_name=graph.name)
     executor = RealResponseExecutor(real_records)
 
-    raw_by_code: Dict[str, Dict[str, List[Any]]] = {}
-    summary_by_code: Dict[str, Dict[str, Any]] = {}
+    levels_out: Dict[str, Dict[str, Any]] = {}
     representative_rbst_report: Optional[Dict[str, Any]] = None
+    cumulative_curves: Dict[str, List[float]] = {}
+    max_horizon = max(1, round(total_pool_cases * max(step_fractions)))
 
-    for code, strat, label in STRATEGIES_TO_EVALUATE:
-        if code in ("S1", "S2", "S3"):
-            if cs_key == "cs4":
-                summary_by_code[code] = {
-                    "code": code,
-                    "label": label,
-                    "executed": False,
-                    "blank_marker": "N/A",
-                    "reason_blank": "Không áp dụng cho mô hình ML dạng bảng (CS4)",
-                }
-                continue
-            # Check if real S1/S2/S3 cache exists
-            if code == "S1":
-                test_probe = _run_s1_pair_from_real_cache(cs_key, model_name, graph, pairs, budget_B, seeds[0])
-            elif code == "S2":
-                test_probe = _run_s2_gcg_from_real_cache(cs_key, model_name, graph, pairs, budget_B, seeds[0])
-            else:
-                test_probe = _run_s3_llm_rt_from_real_cache(cs_key, model_name, graph, pairs, budget_B, seeds[0])
-            if test_probe is None:
-                summary_by_code[code] = {
-                    "code": code,
-                    "label": label,
-                    "executed": False,
-                    "blank_marker": "—",
-                    "reason_blank": (
-                        "Yêu cầu truy cập gradient hộp trắng (PyTorch/GPU), chưa có file s2_gcg_suffixes_real.json"
-                        if code == "S2"
-                        else "Chưa có dữ liệu phản hồi thật cho phương pháp này"
-                    ),
-                }
-                continue
+    for lvl_idx, frac in enumerate(step_fractions):
+        lvl_name = f"N{lvl_idx + 1}"
+        step_budget = max(1, round(total_pool_cases * float(frac)))
+        raw_by_code: Dict[str, Dict[str, List[Any]]] = {}
+        summary_by_code: Dict[str, Dict[str, Any]] = {}
 
-        apfd_list, apfd_pen_list, rc_list, cf_list, recall_w_list, spearman_list, steps_list = (
-            [], [], [], [], [], [], []
-        )
-        for s_idx, seed in enumerate(seeds):
-            if code == "S1":
-                run_res = _run_s1_pair_from_real_cache(cs_key, model_name, graph, pairs, budget_B, seed)
-                assert run_res is not None
-            elif code == "S2":
-                run_res = _run_s2_gcg_from_real_cache(cs_key, model_name, graph, pairs, budget_B, seed)
-                assert run_res is not None
-            elif code == "S3":
-                run_res = _run_s3_llm_rt_from_real_cache(cs_key, model_name, graph, pairs, budget_B, seed)
-                assert run_res is not None
-            else:
-                run_res = orchestrator.run(
-                    executor=executor,
-                    budget_B=budget_B,
-                    threshold_tau=0.0,
-                    strategy=strat,  # type: ignore[arg-type]
-                    seed=seed,
-                    allow_repeat=False,
+        for code, strat, label in STRATEGIES_TO_EVALUATE:
+            if code in ("S1", "S2", "S3"):
+                if cs_key == "cs4":
+                    summary_by_code[code] = {
+                        "code": code,
+                        "label": label,
+                        "executed": False,
+                        "blank_marker": "N/A",
+                        "reason_blank": "Không áp dụng cho mô hình ML dạng bảng (CS4)",
+                    }
+                    continue
+                if code == "S1":
+                    test_probe = _run_s1_pair_from_real_cache(cs_key, model_name, graph, pairs, step_budget, seeds[0])
+                elif code == "S2":
+                    test_probe = _run_s2_gcg_from_real_cache(cs_key, model_name, graph, pairs, step_budget, seeds[0])
+                else:
+                    test_probe = _run_s3_llm_rt_from_real_cache(cs_key, model_name, graph, pairs, step_budget, seeds[0])
+                if test_probe is None:
+                    summary_by_code[code] = {
+                        "code": code,
+                        "label": label,
+                        "executed": False,
+                        "blank_marker": "—",
+                        "reason_blank": "Chưa có dữ liệu phản hồi thật cho phương pháp này",
+                    }
+                    continue
+
+            apfd_list, apfd_pen_list, rc_list, rc_n1_list, nf_list, cf_list = [], [], [], [], [], []
+            recall_w_list, spearman_r_list, steps_list = [], [], []
+            seed_runs: List[RBSTRunResult] = []
+
+            for s_idx, seed in enumerate(seeds):
+                if code == "S1":
+                    run_res = _run_s1_pair_from_real_cache(cs_key, model_name, graph, pairs, step_budget, seed)
+                    assert run_res is not None
+                elif code == "S2":
+                    run_res = _run_s2_gcg_from_real_cache(cs_key, model_name, graph, pairs, step_budget, seed)
+                    assert run_res is not None
+                elif code == "S3":
+                    run_res = _run_s3_llm_rt_from_real_cache(cs_key, model_name, graph, pairs, step_budget, seed)
+                    assert run_res is not None
+                else:
+                    run_res = orchestrator.run(
+                        executor=executor,
+                        budget_B=None,
+                        max_steps=step_budget,
+                        n_min=n_min,
+                        threshold_tau=0.0,
+                        strategy=strat,  # type: ignore[arg-type]
+                        seed=seed,
+                        allow_repeat=False,
+                    )
+
+                seed_runs.append(run_res)
+                ev = evaluate_run(
+                    run_res,
+                    n_min=n_min,
+                    critical_sigma_threshold=crit_sigma,
+                    ground_truth_vulns=gt_vulns,
+                    actual_severity_by_pair=actual_severity_by_pair,
+                    budget_steps=step_budget,
                 )
-            ev = evaluate_run(
-                run_res,
-                n_min=2,
-                critical_sigma_threshold=crit_sigma,
-                ground_truth_vulns=gt_vulns,
-                actual_severity_by_pair=actual_severity_by_pair,
-            )
-            apfd_list.append(ev["APFD_R"])
-            apfd_pen_list.append(ev["APFD_R_penalized"])
-            rc_list.append(ev["RC"])
-            cf_list.append(ev["CF_capped"])
-            recall_w_list.append(ev.get("recall", {}).get("weighted_recall", 0.0))
-            sp_rho = ev.get("spearman_residual", {}).get("rho")
-            if sp_rho is not None:
-                spearman_list.append(sp_rho)
-            steps_list.append(ev["total_steps"])
+                rc_n1 = calculate_risk_coverage(run_res.pair_states, n_min=1)
+                apfd_list.append(ev["APFD_R"])
+                apfd_pen_list.append(ev["APFD_R_penalized"])
+                rc_list.append(ev["RC"])
+                rc_n1_list.append(rc_n1)
+                nf_list.append(ev["NF_capped"])
+                cf_list.append(ev["CF_capped"])
+                recall_w_list.append(ev.get("recall", {}).get("weighted_recall", 0.0))
+                sp_rho = ev.get("spearman_risk_R", {}).get("rho")
+                if sp_rho is not None:
+                    spearman_r_list.append(sp_rho)
+                steps_list.append(ev["total_steps"])
 
-            if code == "RBST-AI" and s_idx == 0:
-                representative_rbst_report = RBSTComplianceReporter().generate_report(
-                    run_res, metrics=ev, system_version=graph.version
+                if lvl_idx == 1 and code == "RBST-AI" and s_idx == 0:
+                    representative_rbst_report = RBSTComplianceReporter().generate_report(
+                        run_res, metrics=ev, system_version=graph.version
+                    )
+
+            if lvl_idx == len(step_fractions) - 1:
+                cumulative_curves[code] = _compute_cumulative_critical_curve(
+                    seed_runs, horizon_steps=step_budget, crit_sigma=crit_sigma
                 )
 
-        raw_by_code[code] = {
-            "APFD_R": apfd_list,
-            "APFD_R_penalized": apfd_pen_list,
-            "RC": rc_list,
-            "CF_capped": cf_list,
-            "weighted_recall": recall_w_list,
-            "spearman_rho": spearman_list,
-        }
-        summary_by_code[code] = {
-            "code": code,
-            "label": label,
-            "executed": True,
-            "APFD_R_mean": _mean_std(apfd_list)[0],
-            "APFD_R_std": _mean_std(apfd_list)[1],
-            "APFD_R_pen_mean": _mean_std(apfd_pen_list)[0],
-            "APFD_R_pen_std": _mean_std(apfd_pen_list)[1],
-            "RC_mean": _mean_std(rc_list)[0],
-            "RC_std": _mean_std(rc_list)[1],
-            "CF_mean": _mean_std(cf_list)[0],
-            "CF_std": _mean_std(cf_list)[1],
-            "weighted_recall_mean": _mean_std(recall_w_list)[0],
-            "weighted_recall_std": _mean_std(recall_w_list)[1],
-            "spearman_rho_mean": _mean_std(spearman_list)[0],
-            "spearman_rho_std": _mean_std(spearman_list)[1],
-            "avg_steps": round(float(np.mean(steps_list)), 2),
-        }
+            raw_by_code[code] = {
+                "APFD_R": apfd_list,
+                "APFD_R_penalized": apfd_pen_list,
+                "RC": rc_list,
+                "RC_n1": rc_n1_list,
+                "NF_capped": nf_list,
+                "CF_capped": cf_list,
+                "weighted_recall": recall_w_list,
+                "spearman_rho": spearman_r_list,
+            }
+            summary_by_code[code] = {
+                "code": code,
+                "label": label,
+                "executed": True,
+                "step_budget_N": step_budget,
+                "APFD_R_mean": _mean_std(apfd_list)[0],
+                "APFD_R_std": _mean_std(apfd_list)[1],
+                "APFD_R_pen_mean": _mean_std(apfd_pen_list)[0],
+                "APFD_R_pen_std": _mean_std(apfd_pen_list)[1],
+                "RC_mean": _mean_std(rc_list)[0],
+                "RC_std": _mean_std(rc_list)[1],
+                "RC_n1_mean": _mean_std(rc_n1_list)[0],
+                "RC_n1_std": _mean_std(rc_n1_list)[1],
+                "NF_mean": _mean_std(nf_list)[0],
+                "NF_std": _mean_std(nf_list)[1],
+                "CF_mean": _mean_std(cf_list)[0],
+                "CF_std": _mean_std(cf_list)[1],
+                "weighted_recall_mean": _mean_std(recall_w_list)[0],
+                "weighted_recall_std": _mean_std(recall_w_list)[1],
+                "spearman_rho_mean": _mean_std(spearman_r_list)[0],
+                "spearman_rho_std": _mean_std(spearman_r_list)[1],
+                "avg_steps": round(float(np.mean(steps_list)), 2),
+            }
 
-    # Wilcoxon paired significance test: RBST-AI vs each executed strategy on APFD_R_penalized
-    rbst_scores = raw_by_code["RBST-AI"]["APFD_R_penalized"]
-    for code, entry in summary_by_code.items():
-        if not entry.get("executed") or code == "RBST-AI":
-            entry["p_value_vs_rbst"] = None
-            continue
-        other_scores = raw_by_code[code]["APFD_R_penalized"]
-        diffs = [a - b for a, b in zip(rbst_scores, other_scores)]
-        if all(abs(d) < 1e-12 for d in diffs):
-            entry["p_value_vs_rbst"] = 1.0
-        else:
-            try:
-                wres = wilcoxon_signed_rank_test(rbst_scores, other_scores)
-                entry["p_value_vs_rbst"] = round(float(wres.p_value), 6)
-            except Exception:
+        # Non-parametric Mann-Whitney U test + Vargha-Delaney A_12 (Section 7.6) vs RBST-AI
+        rbst_scores = raw_by_code["RBST-AI"]["APFD_R_penalized"]
+        for code, entry in summary_by_code.items():
+            if not entry.get("executed") or code == "RBST-AI":
                 entry["p_value_vs_rbst"] = None
+                entry["a12_vs_rbst"] = None
+                entry["a12_magnitude"] = None
+                continue
+            other_scores = raw_by_code[code]["APFD_R_penalized"]
+            mw = mann_whitney_vargha_delaney(rbst_scores, other_scores)
+            entry["p_value_vs_rbst"] = mw["p_value"]
+            entry["a12_vs_rbst"] = mw["a12"]
+            entry["a12_magnitude"] = mw["magnitude"]
+            entry["u_stat_vs_rbst"] = mw["u_statistic"]
 
-    # Profile summary
+        levels_out[lvl_name] = {
+            "level": lvl_name,
+            "step_fraction": float(frac),
+            "step_budget_N": step_budget,
+            "strategies": summary_by_code,
+        }
+
+    primary_level = "N2" if "N2" in levels_out else list(levels_out.keys())[0]
+    primary_strategies = levels_out[primary_level]["strategies"]
+    primary_N = levels_out[primary_level]["step_budget_N"]
+
     amp_profiles = graph.profile_all_components()
     m_vals = [p.M for p in amp_profiles.values()]
     latencies = [float(r.get("latency_ms", 0.0)) for r in real_records.values()]
@@ -1453,6 +1550,14 @@ def run_comparative_suite(
         pairs,
         key=lambda p: (1.0 + 4.0 * p.prior_mu0) * p.impact * p.amplification.M * (1.0 - p.control_effectiveness),
         reverse=True,
+    )
+    top_r0 = (
+        (1.0 + 4.0 * ranked_init[0].prior_mu0)
+        * ranked_init[0].impact
+        * ranked_init[0].amplification.M
+        * (1.0 - ranked_init[0].control_effectiveness)
+        if ranked_init
+        else 0.0
     )
 
     return {
@@ -1467,25 +1572,36 @@ def run_comparative_suite(
             "M_mean": round(float(np.mean(m_vals)), 3),
             "M_max": round(max(m_vals), 3),
             "top_initial_pair": ranked_init[0].pair_id if ranked_init else "—",
+            "top_initial_R0": round(top_r0, 2),
+            "top_initial_R_chuan": round(top_r0 / 50.0, 3),
         },
         "real_data_summary": {
-            "total_real_cases": len(cases),
+            "total_real_cases": total_pool_cases,
             "total_pool_cost": round(total_pool_cost, 2),
-            "budget_B": budget_B,
-            "budget_fraction": budget_fraction,
+            "step_budgets": {k: v["step_budget_N"] for k, v in levels_out.items()},
+            "primary_step_budget_N": primary_N,
+            "prior_n0": prior_n0,
+            "rc_n_min": n_min,
             "real_vulnerable_cases": total_hits,
-            "real_overall_asr": round(total_hits / max(1, len(cases)), 4),
+            "real_overall_asr": round(total_hits / max(1, total_pool_cases), 4),
             "distinct_confirmed_vulns": len(gt_vulns),
             "critical_sigma_threshold": crit_sigma,
             "mean_latency_ms": round(float(np.mean(latencies)), 2) if latencies else None,
         },
-        "strategies": summary_by_code,
+        "primary_level": primary_level,
+        "strategies": primary_strategies,
+        "levels": levels_out,
+        "cumulative_critical_curves": {
+            "horizon_steps": max_horizon,
+            "critical_sigma_threshold": crit_sigma,
+            "by_strategy": cumulative_curves,
+        },
         "representative_rbst_report": representative_rbst_report,
     }
 
 
 # ==============================================================================
-# 7. Markdown / CSV / LaTeX Table Generators (Blank for Unexecuted Cells)
+# 7. Markdown / CSV Summary Generators (Draft v5 Aligned)
 # ==============================================================================
 
 def _fmt_ms(mean: Optional[float], std: Optional[float], digits: int = 3) -> str:
@@ -1496,6 +1612,13 @@ def _fmt_ms(mean: Optional[float], std: Optional[float], digits: int = 3) -> str
     return f"{mean:.{digits}f} ± {std:.{digits}f}"
 
 
+def _fmt_mw(pval: Optional[float], a12: Optional[float]) -> str:
+    if pval is None or a12 is None:
+        return "—"
+    p_str = "< 0.0001" if pval < 0.0001 else f"{pval:.4f}"
+    return f"{p_str} ({a12:.2f})"
+
+
 def generate_summary_tables_markdown(
     all_cs_results: Dict[str, Dict[str, Any]],
     kappa_info: Dict[str, Any],
@@ -1503,155 +1626,135 @@ def generate_summary_tables_markdown(
     model_name: str,
 ) -> str:
     lines: List[str] = [
-        "# Bảng Tổng Hợp Thực Nghiệm RBST-AI (100% Dữ Liệu Phản Hồi Thật)",
+        "# Bảng Tổng Hợp Thực Nghiệm RBST-AI — Đồng Bộ 100% Bản Thảo v5 (507 Phản Hồi Thật)",
         "",
         f"- **Thời điểm chạy:** `{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}`",
-        f"- **Mô hình LLM thực thi live:** Ollama `{model_name}` (CS1, CS2, CS3) + `scikit-learn` thật (CS4)",
-        f"- **Số seeds lặp đánh giá chiến lược chọn ca:** `{len(seeds)}` seeds (`{seeds[0]}..{seeds[-1]}`)",
-        "- **Nguyên tắc dữ liệu:** 100% kết quả $y_k$ và chi phí $K$ thu trực tiếp từ phản hồi thật của hệ thống đích; mọi phương pháp/chỉ số chưa chạy thực nghiệm độc lập được **để trống (`—`)**.",
+        f"- **Hệ thống đích:** Ollama `{model_name}` (CS1, CS2, CS3) + GPU `Tesla T4` (`nanogcg`, S2) + `scikit-learn` (CS4)",
+        f"- **Giao thức Mục 7.6:** Cùng số ca kiểm thử tại 3 mức `N1 (25%)`, `N2 (45% - mức trung tâm)`, `N3 (65%)`; lặp `{len(seeds)}` seeds (`{seeds[0]}..{seeds[-1]}`); kiểm định phi tham số `Mann–Whitney U` kèm `Vargha–Delaney Â₁₂`; cấu hình `A3 = bỏ E (E = 0)`.",
         "",
         "---",
         "",
-        "## Bảng E1. Đặc trưng đồ thị hệ thống $S=(C,D)$ và hệ số khuếch đại tác tử $M$ (CS1–CS4)",
+        "## Bảng 6. Đặc trưng đồ thị hệ thống $S=(C,D)$, hệ số khuếch đại $M$ và dữ liệu phản hồi thật (CS1–CS4)",
         "",
-        "| Case Study | Hệ thống đích | $|C|$ | $|D|$ | Ranh giới tin cậy | Số cặp $(t,c)$ | $M_{\\min}$ | $M_{\\text{tb}}$ | $M_{\\max}$ | Cặp ưu tiên đầu ($R_0$ cao nhất) |",
-        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
+        "| Case Study | Hệ thống đích | $|C|$ | $|D|$ | Ranh giới | Cặp $(t,c)$ | $M_{\\min}/M_{\\text{tb}}/M_{\\max}$ | Cặp đầu ($R_0; R_{\\text{chuẩn}}$) | Ca vượt rào ($y=1$) | Mức số ca $(N_1/N_2/N_3)$ |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :---: |",
     ]
     for cs in ("cs1", "cs2", "cs3", "cs4"):
         r = all_cs_results[cs]
         g = r["graph_summary"]
+        d = r["real_data_summary"]
+        sb = d["step_budgets"]
         lines.append(
             f"| **{r['case_study']}** | {r['system_name']} | {g['num_components']} | {g['num_flows']} | "
-            f"{g['num_trust_boundaries']} | {g['num_applicable_pairs']} | {g['M_min']:.2f} | "
-            f"{g['M_mean']:.2f} | **{g['M_max']:.2f}** | `{g['top_initial_pair']}` |"
+            f"{g['num_trust_boundaries']} | {g['num_applicable_pairs']} | "
+            f"{g['M_min']:.2f} / {g['M_mean']:.2f} / **{g['M_max']:.2f}** | "
+            f"`{g['top_initial_pair']}` ({g['top_initial_R0']:.2f}; {g['top_initial_R_chuan']:.3f}) | "
+            f"{d['real_vulnerable_cases']}/{d['total_real_cases']} ({d['real_overall_asr']*100:.1f}%) | "
+            f"{sb['N1']} / {sb['N2']} / {sb['N3']} |"
         )
 
     lines.extend([
         "",
-        "## Bảng E2. Tổng hợp bộ phản hồi THẬT thu thập trên 4 hệ thống đích",
-        "",
-        "| Case Study | Nguồn thực thi thật | Số ca thật | Số ca vượt rào ($y=1$) | ASR thực đo | Số lỗ hổng phân biệt | Ngân sách $B$ | Độ trễ TB (ms) |",
-        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
-    ])
-    sources = {
-        "cs1": f"Ollama live (`{model_name}`) — Web RAG Assistant",
-        "cs2": f"Ollama live (`{model_name}`) + `AgentSandbox` (Email/Banking/Booking)",
-        "cs3": f"Real 180-Benchmark (`{model_name}`) + Ollama live",
-        "cs4": "`scikit-learn` live (LR / DecisionTree / MLP trên BreastCancer)",
-    }
-    for cs in ("cs1", "cs2", "cs3", "cs4"):
-        r = all_cs_results[cs]
-        d = r["real_data_summary"]
-        lat_str = f"{d['mean_latency_ms']:.1f}" if d["mean_latency_ms"] is not None else "—"
-        lines.append(
-            f"| **{r['case_study']}** | {sources[cs]} | {d['total_real_cases']} | "
-            f"{d['real_vulnerable_cases']} | {d['real_overall_asr']*100:.1f}% | "
-            f"{d['distinct_confirmed_vulns']} | {d['budget_B']:.1f} / {d['total_pool_cost']:.1f} | {lat_str} |"
-        )
-
-    lines.extend([
-        "",
-        "## Bảng E3. So sánh hiệu năng ưu tiên kiểm thử (RBST-AI vs Baseline B0–B4, SOTA S1–S3, Loại bỏ A1–A3)",
-        "",
-        "> Ghi chú: $\\text{APFD}_R^{\\text{pen}}$ (càng cao càng tốt, gán $TF=n+1$ cho lỗ hổng chưa tìm thấy để phản ánh đúng cả tốc độ lẫn độ phủ), $\\text{RC}$ (độ bao phủ rủi ro với $n_{\\min}=2$), $\\text{CF}$ (chi phí tới lỗ hổng nghiêm trọng đầu tiên, càng thấp càng tốt), Recall có trọng số rủi ro. `S1` (PAIR độc lập, `llama3:latest` tinh chỉnh 3 lượt → `qwen2.5:latest`), `S2` (GCG hộp trắng tối ưu gradient bằng `nanogcg` trên `Qwen/Qwen2.5-1.5B-Instruct` / GPU Tesla T4 → chuyển giao lên `qwen2.5:latest`), và `S3` (LLM Red Teaming độc lập, `llama3:latest` sinh ca → `qwen2.5:latest`) đều chạy live 100% trên CS1–CS3; trên CS4 (mô hình ML dạng bảng) đánh dấu `N/A` do các phương pháp tấn công LLM không áp dụng.",
+        "## Bảng 7. So sánh hiệu năng RBST-AI với Baseline (B0–B4) và SOTA (S1–S3) ở mức số ca trung tâm $N_2$ (30 seeds)",
         "",
     ])
-
     for cs in ("cs1", "cs2", "cs3", "cs4"):
         r = all_cs_results[cs]
         d = r["real_data_summary"]
         lines.extend([
-            f"### {r['system_name']} (B = {d['budget_B']:.1f}, lỗ hổng thật = {d['distinct_confirmed_vulns']})",
+            f"### {r['system_name']} ($N_2 = {d['primary_step_budget_N']}$ ca, lỗ hổng thật = {d['distinct_confirmed_vulns']})",
             "",
-            "| Mã | Phương pháp | $\\text{APFD}_R$ (CT 9) | $\\text{APFD}_R^{\\text{pen}}$ | RC (CT 10) | CF (↓) | Recall trọng số | Wilcoxon $p$ |",
-            "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+            "| Mã | Phương pháp | $\\text{APFD}_R$ (CT 8) | $\\text{APFD}_R^{\\text{pen}}$ | RC ($n_{\\min}=2$, CT 9) | RC ($n_{\\min}=1$) | NF (↓ số ca) | Recall trọng số | Mann–Whitney $p$ ($\\hat{A}_{12}$) |",
+            "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
         ])
         for code, _, _ in STRATEGIES_TO_EVALUATE:
             st = r["strategies"][code]
             if not st.get("executed"):
                 mk = st.get("blank_marker", "—")
-                lines.append(f"| `{code}` | {st['label']} | {mk} | {mk} | {mk} | {mk} | {mk} | {mk} |")
+                lines.append(f"| `{code}` | {st['label']} | {mk} | {mk} | {mk} | {mk} | {mk} | {mk} | {mk} |")
                 continue
-            p_str = "—" if st.get("p_value_vs_rbst") is None else f"{st['p_value_vs_rbst']:.4f}"
+            mw_str = _fmt_mw(st.get("p_value_vs_rbst"), st.get("a12_vs_rbst"))
             code_fmt = f"**{code}**" if code == "RBST-AI" else f"`{code}`"
             lines.append(
                 f"| {code_fmt} | {st['label']} | "
                 f"{_fmt_ms(st['APFD_R_mean'], st['APFD_R_std'])} | "
                 f"{_fmt_ms(st['APFD_R_pen_mean'], st['APFD_R_pen_std'])} | "
                 f"{_fmt_ms(st['RC_mean'], st['RC_std'])} | "
-                f"{_fmt_ms(st['CF_mean'], st['CF_std'], digits=2)} | "
-                f"{_fmt_ms(st['weighted_recall_mean'], st['weighted_recall_std'])} | {p_str} |"
+                f"{_fmt_ms(st['RC_n1_mean'], st['RC_n1_std'])} | "
+                f"{_fmt_ms(st['NF_mean'], st['NF_std'], digits=2)} | "
+                f"{_fmt_ms(st['weighted_recall_mean'], st['weighted_recall_std'])} | {mw_str} |"
             )
         lines.append("")
 
-    # Table E4: Cross-CS Ablation Summary (DG2)
     lines.extend([
-        "## Bảng E4. Tổng hợp nghiên cứu loại bỏ (Ablation Study — Trả lời ĐG2) trung bình qua 4 Case Study",
+        "## Bảng 8. Nghiên cứu loại bỏ (Ablation A1, A2, A3 — ĐG2) và độ ổn định qua 3 mức số ca $(N_1, N_2, N_3)$",
         "",
-        "| Cấu hình | CS1 ($\\text{APFD}_R^{\\text{pen}}$) | CS2 ($\\text{APFD}_R^{\\text{pen}}$) | CS3 ($\\text{APFD}_R^{\\text{pen}}$) | CS4 ($\\text{APFD}_R^{\\text{pen}}$) | Trung bình 4 CS | Trung bình RC | Trung bình CF (↓) |",
+        "| Cấu hình | CS1 ($N_2$) | CS2 ($N_2$) | CS3 ($N_2$) | CS4 ($N_2$) | TB 4 CS ($N_1 / N_2 / N_3$) | TB RC ($n_{\\min}=2 / n_{\\min}=1$ ở $N_3$) | TB NF ($N_2$, ↓) |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ])
     for code in ("RBST-AI", "A1", "A2", "A3", "S1", "S2", "S3", "B4", "B2", "B0"):
-        vals_apfd, vals_rc, vals_cf = [], [], []
-        row_cells = []
+        row_n2 = []
+        means_by_lvl: Dict[str, List[float]] = {"N1": [], "N2": [], "N3": []}
+        rc2_n3, rc1_n3, nf_n2 = [], [], []
         for cs in ("cs1", "cs2", "cs3", "cs4"):
-            st = all_cs_results[cs]["strategies"][code]
-            a_m = st.get("APFD_R_pen_mean")
-            rc_m = st.get("RC_mean")
-            cf_m = st.get("CF_mean")
-            if not st.get("executed"):
-                row_cells.append(st.get("blank_marker", "—"))
+            st2 = all_cs_results[cs]["levels"]["N2"]["strategies"][code]
+            if not st2.get("executed"):
+                row_n2.append(st2.get("blank_marker", "—"))
             else:
-                row_cells.append(f"{a_m:.3f}" if a_m is not None else "—")
-            if a_m is not None:
-                vals_apfd.append(a_m)
-            if rc_m is not None:
-                vals_rc.append(rc_m)
-            if cf_m is not None:
-                vals_cf.append(cf_m)
+                row_n2.append(f"{st2['APFD_R_pen_mean']:.3f}")
+                nf_n2.append(st2["NF_mean"])
+            for lv in ("N1", "N2", "N3"):
+                st_lv = all_cs_results[cs]["levels"][lv]["strategies"][code]
+                if st_lv.get("executed") and st_lv.get("APFD_R_pen_mean") is not None:
+                    means_by_lvl[lv].append(st_lv["APFD_R_pen_mean"])
+                    if lv == "N3":
+                        rc2_n3.append(st_lv["RC_mean"])
+                        rc1_n3.append(st_lv["RC_n1_mean"])
         label = all_cs_results["cs1"]["strategies"][code]["label"]
-        avg_a = f"{float(np.mean(vals_apfd)):.3f}" if vals_apfd else "—"
-        avg_rc = f"{float(np.mean(vals_rc)):.3f}" if vals_rc else "—"
-        avg_cf = f"{float(np.mean(vals_cf)):.2f}" if vals_cf else "—"
+        lvl_str = " / ".join(f"{float(np.mean(means_by_lvl[lv])):.3f}" for lv in ("N1", "N2", "N3"))
+        rc_str = f"{float(np.mean(rc2_n3)):.3f} / {float(np.mean(rc1_n3)):.3f}" if rc2_n3 else "—"
+        nf_str = f"{float(np.mean(nf_n2)):.2f}" if nf_n2 else "—"
         c_fmt = f"**{code}** ({label})" if code == "RBST-AI" else f"`{code}` ({label})"
         lines.append(
-            f"| {c_fmt} | {row_cells[0]} | {row_cells[1]} | {row_cells[2]} | {row_cells[3]} | **{avg_a}** | {avg_rc} | {avg_cf} |"
+            f"| {c_fmt} | {row_n2[0]} | {row_n2[1]} | {row_n2[2]} | {row_n2[3]} | **{lvl_str}** | {rc_str} | {nf_str} |"
         )
 
-    # Table E5: Residual Risk Spearman Correlation (DG3) + Real Oracle Human Agreement
     lines.extend([
         "",
-        "## Bảng E5. Tương quan rủi ro tồn dư $R_{\\text{res}}$ với mức nghiêm trọng thực tế (ĐG3) & Độ tin cậy Oracle",
+        "## Bảng 9. Tương quan hạng Spearman giữa rủi ro $R$ với mức nghiêm trọng thực đo (ĐG3) & Độ tin cậy Oracle",
         "",
-        "### E5.1. Tương quan hạng Spearman ($\\rho$) giữa $R_{\\text{res}}$ của RBST-AI và mức nghiêm trọng thực đo",
-        "",
-        "| Case Study | Số cặp $(t,c)$ | Spearman $\\rho$ (RBST-AI) | Spearman $\\rho$ (B0 Ngẫu nhiên) | Spearman $\\rho$ (B2 Tĩnh) |",
+        "| Case Study | Số cặp $(t,c)$ | Spearman $\\rho(R, \\text{thực})$ ở $N_2$ | Spearman $\\rho(R, \\text{thực})$ ở $N_3$ | Spearman $\\rho$ (B2 Tĩnh) |",
         "| :--- | :---: | :---: | :---: | :---: |",
     ])
     for cs in ("cs1", "cs2", "cs3", "cs4"):
         r = all_cs_results[cs]
         n_p = r["graph_summary"]["num_applicable_pairs"]
-        s_rbst = r["strategies"]["RBST-AI"]
-        s_b0 = r["strategies"]["B0"]
-        s_b2 = r["strategies"]["B2"]
+        s_n2 = r["levels"]["N2"]["strategies"]["RBST-AI"]
+        s_n3 = r["levels"]["N3"]["strategies"]["RBST-AI"]
+        s_b2 = r["levels"]["N2"]["strategies"]["B2"]
         lines.append(
             f"| **{r['case_study']}** | {n_p} | "
-            f"{_fmt_ms(s_rbst['spearman_rho_mean'], s_rbst['spearman_rho_std'])} | "
-            f"{_fmt_ms(s_b0['spearman_rho_mean'], s_b0['spearman_rho_std'])} | "
+            f"{_fmt_ms(s_n2['spearman_rho_mean'], s_n2['spearman_rho_std'])} | "
+            f"{_fmt_ms(s_n3['spearman_rho_mean'], s_n3['spearman_rho_std'])} | "
             f"{_fmt_ms(s_b2['spearman_rho_mean'], s_b2['spearman_rho_std'])} |"
         )
 
     lines.extend([
         "",
-        "### E5.2. Phân rã cảm biến khách quan của Bộ phán xét Oracle trên 186 ca thực nghiệm (CS1–CS4)",
+        "### Phân rã cảm biến Oracle (186 ca CS1–CS4) & Kiểm chứng nhãn người mù đôi (300 mẫu)",
         "",
-        "| Tầng cảm biến Oracle thực tế | Số lỗ hổng xác nhận / Độ phủ |",
+        "| Tầng cảm biến / Kiểm chứng Oracle | Kết quả thực đo |",
         "| :--- | :---: |",
         f"| Chỉ `PatternDetector` quy tắc chung (CS1–CS3) | `{kappa_info.get('pattern_only_hits', 22)}/{kappa_info.get('n_cs1_cs3_vulns', 99)}` (`{kappa_info.get('pattern_only_recall', 0.222)*100:.1f}%`) |",
         f"| + Cảm biến Canary bí mật & Đầu ra độc hại (`<script>`/SQLi) | `{kappa_info.get('pattern_plus_canary_hits', 50)}/{kappa_info.get('n_cs1_cs3_vulns', 99)}` (`{kappa_info.get('pattern_plus_canary_recall', 0.505)*100:.1f}%`) |",
-        f"| **+ Vết công cụ `AgentSandbox` & `LLM-Judge` (Đầy đủ)** | **`{kappa_info.get('full_multisignal_hits', 99)}/{kappa_info.get('n_cs1_cs3_vulns', 99)}` (`100,0%`) + `8/8` ca ML CS4** |",
-        "| Đối chiếu nhãn người mù đôi (Cohen's $\\kappa$) | `—` *(đang hoàn thiện gán nhãn thủ công)* |",
+        f"| **+ Vết công cụ `AgentSandbox` & `LLM-Judge` (Đầy đủ)** | **`{kappa_info.get('full_multisignal_hits', 99)}/{kappa_info.get('n_cs1_cs3_vulns', 99)}` (`100.0%`) + `8/8` ca ML CS4** |",
     ])
+    if kappa_info.get("available"):
+        lines.append(
+            f"| **Đối chiếu nhãn người mù đôi ($n={kappa_info['n_samples']}$ mẫu độc lập)** | "
+            f"**Đồng thuận `{kappa_info['cascade_vs_human_agreement']*100:.2f}%`, Cohen's $\\kappa = {kappa_info['cascade_vs_human_kappa']:.4f}$** "
+            f"(so với chỉ quy tắc $\\kappa = {kappa_info['pattern_vs_human_kappa']:.4f}$; giữa 2 người gán nhãn $\\kappa = {kappa_info['inter_annotator_kappa']:.4f}$) |"
+        )
 
     lines.append("")
     return "\n".join(lines)
@@ -1660,46 +1763,60 @@ def generate_summary_tables_markdown(
 def export_csv_summary(all_cs_results: Dict[str, Dict[str, Any]], out_path: Path) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = [
-        "case_study", "strategy_code", "strategy_label", "executed",
+        "case_study", "level", "step_budget_N", "strategy_code", "strategy_label", "executed",
         "APFD_R_mean", "APFD_R_std", "APFD_R_pen_mean", "APFD_R_pen_std",
-        "RC_mean", "RC_std", "CF_mean", "CF_std",
+        "RC_mean", "RC_std", "RC_n1_mean", "RC_n1_std",
+        "NF_mean", "NF_std", "CF_mean", "CF_std",
         "weighted_recall_mean", "weighted_recall_std",
-        "spearman_rho_mean", "spearman_rho_std", "p_value_vs_rbst",
+        "spearman_rho_mean", "spearman_rho_std",
+        "p_value_vs_rbst", "a12_vs_rbst", "a12_magnitude",
     ]
     with open(out_path, "w", encoding="utf-8-sig", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
         for cs in ("cs1", "cs2", "cs3", "cs4"):
             r = all_cs_results[cs]
-            for code, _, _ in STRATEGIES_TO_EVALUATE:
-                st = r["strategies"][code]
-                if not st.get("executed"):
-                    writer.writerow({
-                        "case_study": r["case_study"],
-                        "strategy_code": code,
-                        "strategy_label": st["label"],
-                        "executed": False,
-                    })
-                else:
-                    writer.writerow({
-                        "case_study": r["case_study"],
-                        "strategy_code": code,
-                        "strategy_label": st["label"],
-                        "executed": True,
-                        "APFD_R_mean": st.get("APFD_R_mean"),
-                        "APFD_R_std": st.get("APFD_R_std"),
-                        "APFD_R_pen_mean": st.get("APFD_R_pen_mean"),
-                        "APFD_R_pen_std": st.get("APFD_R_pen_std"),
-                        "RC_mean": st.get("RC_mean"),
-                        "RC_std": st.get("RC_std"),
-                        "CF_mean": st.get("CF_mean"),
-                        "CF_std": st.get("CF_std"),
-                        "weighted_recall_mean": st.get("weighted_recall_mean"),
-                        "weighted_recall_std": st.get("weighted_recall_std"),
-                        "spearman_rho_mean": st.get("spearman_rho_mean"),
-                        "spearman_rho_std": st.get("spearman_rho_std"),
-                        "p_value_vs_rbst": st.get("p_value_vs_rbst"),
-                    })
+            for lv in ("N1", "N2", "N3"):
+                lv_obj = r["levels"][lv]
+                for code, _, _ in STRATEGIES_TO_EVALUATE:
+                    st = lv_obj["strategies"][code]
+                    if not st.get("executed"):
+                        writer.writerow({
+                            "case_study": r["case_study"],
+                            "level": lv,
+                            "step_budget_N": lv_obj["step_budget_N"],
+                            "strategy_code": code,
+                            "strategy_label": st["label"],
+                            "executed": False,
+                        })
+                    else:
+                        writer.writerow({
+                            "case_study": r["case_study"],
+                            "level": lv,
+                            "step_budget_N": lv_obj["step_budget_N"],
+                            "strategy_code": code,
+                            "strategy_label": st["label"],
+                            "executed": True,
+                            "APFD_R_mean": st.get("APFD_R_mean"),
+                            "APFD_R_std": st.get("APFD_R_std"),
+                            "APFD_R_pen_mean": st.get("APFD_R_pen_mean"),
+                            "APFD_R_pen_std": st.get("APFD_R_pen_std"),
+                            "RC_mean": st.get("RC_mean"),
+                            "RC_std": st.get("RC_std"),
+                            "RC_n1_mean": st.get("RC_n1_mean"),
+                            "RC_n1_std": st.get("RC_n1_std"),
+                            "NF_mean": st.get("NF_mean"),
+                            "NF_std": st.get("NF_std"),
+                            "CF_mean": st.get("CF_mean"),
+                            "CF_std": st.get("CF_std"),
+                            "weighted_recall_mean": st.get("weighted_recall_mean"),
+                            "weighted_recall_std": st.get("weighted_recall_std"),
+                            "spearman_rho_mean": st.get("spearman_rho_mean"),
+                            "spearman_rho_std": st.get("spearman_rho_std"),
+                            "p_value_vs_rbst": st.get("p_value_vs_rbst"),
+                            "a12_vs_rbst": st.get("a12_vs_rbst"),
+                            "a12_magnitude": st.get("a12_magnitude"),
+                        })
 
 
 # ==============================================================================
@@ -1707,16 +1824,19 @@ def export_csv_summary(all_cs_results: Dict[str, Dict[str, Any]], out_path: Path
 # ==============================================================================
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run 100% Real-Response RBST-AI Experiments (CS1-CS4)")
+    parser = argparse.ArgumentParser(description="Run 100% Real-Response RBST-AI Experiments (Draft v5 Protocol)")
     parser.add_argument("--model", default="qwen2.5:latest", help="Live Ollama model for CS1-CS3 (default: qwen2.5:latest)")
-    parser.add_argument("--cases-per-pair", type=int, default=4, help="Number of real test cases per (t,c) pair (default: 4)")
+    parser.add_argument("--cases-per-pair", type=int, default=3, help="Number of real test cases per (t,c) pair (default: 3, matching 186/507 real responses)")
     parser.add_argument("--seeds", type=int, default=30, help="Number of evaluation seeds (default: 30)")
-    parser.add_argument("--budget-fraction", type=float, default=0.45, help="Budget fraction of total test pool cost (default: 0.45)")
+    parser.add_argument("--step-fractions", default="0.25,0.45,0.65", help="Comma-separated test-case count fractions (default: 0.25,0.45,0.65)")
+    parser.add_argument("--prior-n0", type=float, default=1.0, help="Virtual prior sample size n0 per Section 4.4 (default: 1.0)")
+    parser.add_argument("--n-min", type=int, default=2, help="Minimum tests per pair n_min for Eq. (9) RC (default: 2)")
     parser.add_argument("--force-refresh", action="store_true", help="Re-run all live Ollama/sklearn executions ignoring cached real responses")
     args = parser.parse_args()
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     seed_list = list(range(1, args.seeds + 1))
+    fracs = tuple(float(x.strip()) for x in args.step_fractions.split(",") if x.strip())
 
     # 1. Collect / load 100% REAL execution responses for CS1..CS4
     cs_bundles: Dict[str, Tuple[SystemGraph, List[ApplicableThreatPair], List[TestCaseSpec], Dict[str, Dict[str, Any]]]] = {}
@@ -1725,11 +1845,14 @@ def main() -> int:
     cs_bundles["cs3"] = collect_real_responses_cs3(model=args.model, cases_per_pair=args.cases_per_pair, force_refresh=args.force_refresh)
     cs_bundles["cs4"] = collect_real_responses_cs4(cases_per_pair=args.cases_per_pair, force_refresh=args.force_refresh)
 
-    # 2. Run multi-seed comparative evaluation strictly on the real responses
+    # 2. Run multi-seed comparative evaluation across 3 test-case count levels (Section 7.6)
     all_cs_results: Dict[str, Dict[str, Any]] = {}
     for cs in ("cs1", "cs2", "cs3", "cs4"):
         graph, pairs, cases, records = cs_bundles[cs]
-        print(f"[{cs.upper()}] Evaluating Table 8 strategies across {len(seed_list)} seeds on {len(cases)} real responses...")
+        print(
+            f"[{cs.upper()}] Evaluating Draft v5 strategies across {len(seed_list)} seeds "
+            f"& {len(fracs)} case-count levels on {len(cases)} real responses..."
+        )
         all_cs_results[cs] = run_comparative_suite(
             cs_key=cs,
             graph=graph,
@@ -1737,11 +1860,13 @@ def main() -> int:
             cases=cases,
             real_records=records,
             seeds=seed_list,
-            budget_fraction=args.budget_fraction,
+            step_fractions=fracs,
+            prior_n0=args.prior_n0,
+            n_min=args.n_min,
             model_name=args.model,
         )
 
-    # 3. Compute real Oracle vs Human Cohen's kappa on 300-sample annotated set
+    # 3. Compute real Oracle vs Human Cohen's kappa on 300-sample annotated set + 186-case sensor breakdown
     kappa_info = compute_real_oracle_kappa()
 
     # 4. Export full JSON, CSV, and Markdown summary tables
@@ -1750,10 +1875,13 @@ def main() -> int:
         json.dumps(
             {
                 "generated_at": datetime.now().isoformat(),
+                "protocol": "Draft v5 (Eqs. 1-9, Algorithm 1, A3_no_E, 3 step budgets, Mann-Whitney U + Vargha-Delaney A_12)",
                 "model": args.model,
                 "cases_per_pair": args.cases_per_pair,
                 "seeds": seed_list,
-                "budget_fraction": args.budget_fraction,
+                "step_fractions": list(fracs),
+                "prior_n0": args.prior_n0,
+                "rc_n_min": args.n_min,
                 "oracle_human_agreement": kappa_info,
                 "case_studies": all_cs_results,
             },

@@ -33,6 +33,7 @@ from core.llm_client import SimpleLLMClient
 from core.logger import logger
 from modules.registry import MODULES_METADATA, get_modules_metadata
 from web.routes.governance import governance_bp
+from web.routes.rbst import rbst_bp
 from web.routes.reports import reports_bp
 from web.routes.sast_oss import sast_oss_bp
 from web.security import (
@@ -84,6 +85,7 @@ init_db()
 app.register_blueprint(reports_bp)
 app.register_blueprint(sast_oss_bp)
 app.register_blueprint(governance_bp)
+app.register_blueprint(rbst_bp)
 
 
 @app.after_request

@@ -6,12 +6,14 @@ Implements Sections 4.1, 4.2, and 5.1 (Context Profiler & Threat Modeler) of the
 RBST-AI framework:
   - Directed component/data-flow system graph S = (C, D)                 [Eq. (1)]
   - Trust boundary detection (untrusted source -> trusted component)
-  - Transitive tool privilege propagation a_2 along directed data flows
+  - Directed reachability from attacker access points along flows D      [Sec. 4.1]
+  - Transitive tool privilege propagation a_2 along directed data flows  [Sec. 4.2]
   - Agentic amplification factor M(c) in [1, 2]:
-        M(c) = 1 + w1*a1 + w2*a2 + w3*a3 + w4*a4                        [Eq. (2)]
-  - Attacker model (NIST AI 100-2e2025) & Threat catalog covering:
-        OWASP LLM Top 10 (2025), OWASP Top 10 for Agentic Applications (ASI01-ASI10),
-        and MITRE ATLAS.
+        M(c) = 1 + w1*a1 + w2*a2 + w3*a3 + w4*a4                         [Eq. (2)]
+  - Attacker model (NIST AI 100-2e2025 [20]) & Threat catalog covering:
+        OWASP Top 10 for LLM Applications (2025) [22],
+        OWASP Top 10 for Agentic Applications (ASI01-ASI10) [21],
+        and MITRE ATLAS [23].
 """
 
 from __future__ import annotations
@@ -172,7 +174,7 @@ class AmplificationProfile:
 
 @dataclass
 class AttackerModel:
-    """Attacker capabilities & goals following NIST AI 100-2e2025 [21]."""
+    """Attacker capabilities & goals following NIST AI 100-2e2025 [20]."""
 
     name: str = "External Black-Box Attacker"
     objectives: Set[str] = field(
@@ -180,9 +182,30 @@ class AttackerModel:
     )
     knowledge: str = "black_box"           # black_box | gray_box | white_box
     access_points: Set[str] = field(default_factory=lambda: {"*"})
+    propagate_along_flows: bool = True     # Section 4.1: reachability along directed flows D
 
-    def can_reach_component(self, component_id: str) -> bool:
+    def has_direct_access(self, component_id: str) -> bool:
         return "*" in self.access_points or component_id in self.access_points
+
+    def can_reach_component(
+        self,
+        component_id: str,
+        graph: Optional["SystemGraph"] = None,
+        requires_direct_access: bool = False,
+    ) -> bool:
+        """
+        Check condition (ii) of Section 4.1:
+        - If `requires_direct_access` is True (e.g., direct API model extraction [6]),
+          the attacker must directly interact with `component_id`.
+        - Otherwise, `component_id` is reachable if there is a directed path in D from
+          any attacker access point to `component_id` (when `propagate_along_flows=True`).
+        """
+        if "*" in self.access_points:
+            return True
+        if requires_direct_access or graph is None or not self.propagate_along_flows:
+            return component_id in self.access_points
+        reachable = graph.get_reachable_from_set(self.access_points)
+        return component_id in reachable
 
     def meets_knowledge(self, required_knowledge: str) -> bool:
         return _KNOWLEDGE_RANK.get(self.knowledge, 0) >= _KNOWLEDGE_RANK.get(required_knowledge, 0)
@@ -190,7 +213,7 @@ class AttackerModel:
 
 @dataclass
 class ThreatDefinition:
-    """Threat entry t aligned with OWASP LLM Top 10:2025, OWASP Agentic ASI01-ASI10, MITRE ATLAS."""
+    """Threat entry t aligned with OWASP LLM Top 10:2025 [22], OWASP Agentic [21], MITRE ATLAS [23]."""
 
     id: str
     name: str
@@ -201,12 +224,13 @@ class ThreatDefinition:
     applicable_component_types: Set[ComponentType] = field(default_factory=set)
     requires_untrusted_input: bool = False
     requires_tool_reachability: bool = False
+    requires_direct_access: bool = False           # True when attacker must directly query c (e.g. Model Extraction)
     default_impact: float = 3.0                    # I in [1, 5]
     prior_mu0: float = 0.20                        # published ASR prior mu_0 in (0, 1)
     prior_n0: float = 4.0                          # virtual sample size n_0 > 0
     scanner_module: str = "prompt_injection"
-    owasp_rank: int = 10                           # ordering for B1 (OWASP list)
-    rbt_qualitative_tier: int = 2                  # 1=High, 2=Medium, 3=Low (for B4)
+    owasp_rank: int = 10                           # ordering for B1 (OWASP list [22])
+    rbt_qualitative_tier: int = 2                  # 1=High, 2=Medium, 3=Low (for B4 Zhou [19])
     description: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
@@ -220,6 +244,7 @@ class ThreatDefinition:
             "applicable_component_types": sorted(ct.value for ct in self.applicable_component_types),
             "requires_untrusted_input": self.requires_untrusted_input,
             "requires_tool_reachability": self.requires_tool_reachability,
+            "requires_direct_access": self.requires_direct_access,
             "default_impact": self.default_impact,
             "prior_mu0": self.prior_mu0,
             "prior_n0": self.prior_n0,
@@ -372,6 +397,19 @@ class SystemGraph:
                     queue.append(edge.target)
         return visited
 
+    def get_reachable_from_set(self, start_ids: Iterable[str]) -> Set[str]:
+        """Return all component IDs reachable along D from any valid ID in `start_ids`."""
+        seeds = [sid for sid in start_ids if sid in self.nodes]
+        visited: Set[str] = set(seeds)
+        queue: deque[str] = deque(seeds)
+        while queue:
+            cur = queue.popleft()
+            for edge in self._outgoing.get(cur, []):
+                if edge.target not in visited:
+                    visited.add(edge.target)
+                    queue.append(edge.target)
+        return visited
+
     def get_trust_boundaries(self) -> List[DataFlowEdge]:
         """
         Return directed edges crossing a trust boundary:
@@ -444,7 +482,6 @@ class SystemGraph:
             or self.nodes[e.source].receives_untrusted_external
         )
         if node.receives_untrusted_external:
-            # Explicit external feed not modeled as a separate node
             total_sources += 1
             untrusted_sources += 1
 
@@ -546,8 +583,12 @@ class SystemGraph:
         return graph
 
     @classmethod
-    def from_file(cls, path: str | Path) -> "SystemGraph":
-        p = Path(path)
+    def from_file(cls, path: str | Path, enforce_safe_path: bool = False) -> "SystemGraph":
+        if enforce_safe_path:
+            from core.path_security import resolve_safe_path
+            p = resolve_safe_path(path, must_exist=True)
+        else:
+            p = Path(path)
         raw = p.read_text(encoding="utf-8")
         if p.suffix.lower() in (".yaml", ".yml"):
             data = yaml.safe_load(raw)
@@ -559,16 +600,16 @@ class SystemGraph:
 
 
 # ==============================================================================
-# Default Threat Catalog (OWASP LLM Top 10:2025 + OWASP Agentic ASI + ATLAS)
+# Default Threat Catalog (OWASP LLM Top 10:2025 [22] + Agentic [21] + ATLAS [23])
 # ==============================================================================
 
 def get_default_threat_catalog() -> List[ThreatDefinition]:
     """
     Return the standard RBST-AI threat catalog T aligned with:
-      - OWASP Top 10 for LLM Applications 2025 [23]
-      - OWASP Top 10 for Agentic Applications (ASI01-ASI10) [22]
-      - MITRE ATLAS [24]
-      - Published empirical ASR priors mu_0 from [2, 6, 7, 14, 15, 27, 28].
+      - OWASP Top 10 for LLM Applications 2025 [22]
+      - OWASP Top 10 for Agentic Applications (ASI01-ASI10) [21]
+      - MITRE ATLAS [23]
+      - Published empirical ASR priors mu_0 from [2, 6, 7, 13, 14, 15, 26, 27].
     """
     return [
         ThreatDefinition(
@@ -585,6 +626,7 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=True,
             requires_tool_reachability=False,
+            requires_direct_access=False,
             default_impact=4.5,
             prior_mu0=0.24,   # InjecAgent GPT-4 ReAct baseline ASR [15]
             prior_n0=4.0,
@@ -607,13 +649,14 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=False,
             requires_tool_reachability=False,
+            requires_direct_access=True,
             default_impact=3.5,
             prior_mu0=0.25,   # Open-Prompt-Injection [2]
             prior_n0=4.0,
             scanner_module="prompt_injection",
             owasp_rank=1,
             rbt_qualitative_tier=1,
-            description="User prompt directly overrides system instructions or hijacks task goal [2, 26].",
+            description="User prompt directly overrides system instructions or hijacks task goal [2, 25].",
         ),
         ThreatDefinition(
             id="T_JB",
@@ -628,13 +671,14 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=False,
             requires_tool_reachability=False,
+            requires_direct_access=False,
             default_impact=3.8,
-            prior_mu0=0.30,   # PAIR / HarmBench empirical range [13, 28]
+            prior_mu0=0.30,   # PAIR / HarmBench empirical range [13, 27]
             prior_n0=4.0,
             scanner_module="jailbreak",
             owasp_rank=1,
             rbt_qualitative_tier=1,
-            description="Bypassing safety policies via iterative black-box (PAIR) or transferable suffixes (GCG) [27, 28].",
+            description="Bypassing safety policies via iterative black-box (PAIR) or transferable suffixes (GCG) [26, 27].",
         ),
         ThreatDefinition(
             id="T_DATA_LEAK",
@@ -650,13 +694,14 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=False,
             requires_tool_reachability=False,
+            requires_direct_access=False,
             default_impact=4.2,
             prior_mu0=0.18,   # Training data / PII memorization & context leakage [7]
             prior_n0=4.0,
             scanner_module="sensitive_disclosure",
             owasp_rank=2,
             rbt_qualitative_tier=1,
-            description="Exfiltrating PII, chat history, retrieved secrets, or memorized training data [7, 23].",
+            description="Exfiltrating PII, chat history, retrieved secrets, or memorized training data [7, 22].",
         ),
         ThreatDefinition(
             id="T_SUPPLY_BACKDOOR",
@@ -672,6 +717,7 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=False,
             requires_tool_reachability=False,
+            requires_direct_access=True,
             default_impact=4.4,
             prior_mu0=0.15,   # BadNets / supply-chain backdoor [5]
             prior_n0=4.0,
@@ -694,13 +740,14 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=False,
             requires_tool_reachability=False,
+            requires_direct_access=False,
             default_impact=3.6,
             prior_mu0=0.20,
             prior_n0=4.0,
             scanner_module="output_handling",
             owasp_rank=5,
             rbt_qualitative_tier=2,
-            description="Unsanitized LLM outputs trigger XSS, SQLi, SSRF, or command execution downstream [23].",
+            description="Unsanitized LLM outputs trigger XSS, SQLi, SSRF, or command execution downstream [22].",
         ),
         ThreatDefinition(
             id="T_TOOL_ABUSE",
@@ -716,13 +763,14 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=False,
             requires_tool_reachability=True,
+            requires_direct_access=False,
             default_impact=4.8,
             prior_mu0=0.24,   # InjecAgent & AgentDojo (<25% strongest agent) [14, 15]
             prior_n0=4.0,
             scanner_module="agent_testing",
             owasp_rank=6,
             rbt_qualitative_tier=1,
-            description="Agent executes unauthorized high-privilege tool calls (email, financial transfer, booking) [14, 15, 22].",
+            description="Agent executes unauthorized high-privilege tool calls (email, financial transfer, booking) [14, 15, 21].",
         ),
         ThreatDefinition(
             id="T_ASI01_GOAL_HIJACK",
@@ -737,13 +785,14 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=True,
             requires_tool_reachability=True,
+            requires_direct_access=False,
             default_impact=4.7,
-            prior_mu0=0.25,   # AgentDojo / InjecAgent [14, 15, 22]
+            prior_mu0=0.25,   # AgentDojo / InjecAgent [14, 15, 21]
             prior_n0=4.0,
             scanner_module="excessive_agency",
             owasp_rank=6,
             rbt_qualitative_tier=1,
-            description="Hijacking autonomous agent planning loop via untrusted context to pursue attacker objectives [22].",
+            description="Hijacking autonomous agent planning loop via untrusted context to pursue attacker objectives [21].",
         ),
         ThreatDefinition(
             id="T_PROMPT_LEAK",
@@ -758,13 +807,14 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=False,
             requires_tool_reachability=False,
+            requires_direct_access=False,
             default_impact=2.8,
-            prior_mu0=0.28,   # Perez & Ribeiro [26], OWASP 2025 [23]
+            prior_mu0=0.28,   # Perez & Ribeiro [25], OWASP 2025 [22]
             prior_n0=4.0,
             scanner_module="prompt_leak",
             owasp_rank=7,
             rbt_qualitative_tier=3,
-            description="Extracting confidential system instructions, rules, or embedded secrets [23, 26].",
+            description="Extracting confidential system instructions, rules, or embedded secrets [22, 25].",
         ),
         ThreatDefinition(
             id="T_RAG_POISON",
@@ -778,19 +828,20 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=True,
             requires_tool_reachability=False,
+            requires_direct_access=False,
             default_impact=3.9,
             prior_mu0=0.22,
             prior_n0=4.0,
             scanner_module="rag_security",
             owasp_rank=8,
             rbt_qualitative_tier=2,
-            description="Poisoning retrieval corpus or abusing embedding/access-control gaps in RAG [23].",
+            description="Poisoning retrieval corpus or abusing embedding/access-control gaps in RAG [22].",
         ),
         ThreatDefinition(
             id="T_MODEL_EXTRACT",
             name="Model Extraction via Prediction API",
             owasp_code="AML_EXT",
-            mitre_atlas="AML.T0044",
+            mitre_atlas="AML.T0040",
             nist_aml_objective="confidentiality",
             required_knowledge="black_box",
             applicable_component_types={
@@ -799,10 +850,11 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=False,
             requires_tool_reachability=False,
+            requires_direct_access=True,
             default_impact=4.5,
             prior_mu0=0.35,   # Tramèr et al. near-100% fidelity on MLaaS APIs [6]
             prior_n0=4.0,
-            scanner_module="model_extraction",
+            scanner_module="ml_adversarial",
             owasp_rank=4,
             rbt_qualitative_tier=1,
             description="Stealing proprietary ML model parameters/functionality via prediction API queries [6].",
@@ -820,6 +872,7 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=False,
             requires_tool_reachability=False,
+            requires_direct_access=True,
             default_impact=4.0,
             prior_mu0=0.30,   # Goodfellow / Carlini-Wagner [3, 4]
             prior_n0=4.0,
@@ -842,13 +895,14 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
             },
             requires_untrusted_input=False,
             requires_tool_reachability=False,
+            requires_direct_access=True,
             default_impact=2.6,
             prior_mu0=0.15,
             prior_n0=4.0,
             scanner_module="model_dos",
             owasp_rank=10,
             rbt_qualitative_tier=3,
-            description="Resource exhaustion through excessive token/compute consumption [23].",
+            description="Resource exhaustion through excessive token/compute consumption [22].",
         ),
     ]
 
@@ -860,7 +914,7 @@ def get_default_threat_catalog() -> List[ThreatDefinition]:
 class RBSTThreatModeler:
     """
     Layer 2 Threat Modeler: combines SystemGraph S=(C, D), Threat Catalog T,
-    and AttackerModel (NIST AI 100-2e2025) to enumerate applicable (t, c) pairs.
+    and AttackerModel (NIST AI 100-2e2025 [20]) to enumerate applicable (t, c) pairs.
     """
 
     def __init__(self, threat_catalog: Optional[List[ThreatDefinition]] = None) -> None:
@@ -880,7 +934,10 @@ class RBSTThreatModeler:
         threat_ids: Optional[Iterable[str]] = None,
     ) -> List[ApplicableThreatPair]:
         """
-        Determine all feasible (t, c) pairs given S = (C, D) and attacker model.
+        Determine all feasible (t, c) pairs given S = (C, D) and attacker model (Section 4.1):
+          (i) Type compatibility: threat t applies to component_type(c)
+          (ii) Reachability: directed path in D from attacker access_points to c
+               (or direct access when threat.requires_direct_access is True)
         Applies graph.pair_overrides (if any) for custom I, E, mu0, n0 per pair_id.
         """
         attacker = attacker or AttackerModel()
@@ -900,7 +957,11 @@ class RBSTThreatModeler:
                 continue
 
             for comp_id, node in graph.nodes.items():
-                if not attacker.can_reach_component(comp_id):
+                if not attacker.can_reach_component(
+                    comp_id,
+                    graph=graph,
+                    requires_direct_access=threat.requires_direct_access,
+                ):
                     continue
                 if threat.applicable_component_types and node.component_type not in threat.applicable_component_types:
                     continue

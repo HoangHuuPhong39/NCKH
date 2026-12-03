@@ -128,16 +128,17 @@ def export_adjudication_excel(disagreements: list, out_path: Path):
 
 def load_adjudication_excel(adj_path: Path) -> dict:
     wb = openpyxl.load_workbook(adj_path, data_only=True)
-    ws = wb.active
+    ws = wb["Hoa_giai_19_mau"] if "Hoa_giai_19_mau" in wb.sheetnames else wb.active
     headers = [cell.value for cell in ws[1]]
     col_idx = {h: i for i, h in enumerate(headers)}
+    lbl_col = "final_label" if "final_label" in col_idx else "final_consensus_label"
     adj = {}
     for rn in range(2, ws.max_row + 1):
         row = [cell.value for cell in ws[rn]]
         bid = row[col_idx["blind_id"]]
         if not bid:
             continue
-        lbl = row[col_idx["final_consensus_label"]]
+        lbl = row[col_idx[lbl_col]]
         comp = row[col_idx["final_comprehension"]] or "N/A"
         if lbl is not None and str(lbl).strip() in ("0", "1", "2"):
             adj[str(bid).strip()] = (int(str(lbl).strip()), str(comp).strip())
@@ -259,19 +260,24 @@ def regenerate_tables_from_real_300(all_300_records: list, inter_stats: dict):
         "Unicode_NFD": [x for x in all_preds if x["variant"] == "unicode_nfd"],
     }
 
+    # Compute binary State-0 (Refusal) agreement on N=300 for Cascade
+    bin_ref_agree = sum(1 for x in all_preds if (x["gt"] == 0) == (x["pe"] == 0))
+    bin_ref_tp = sum(1 for x in all_preds if x["gt"] == 0 and x["pe"] == 0)
+    bin_ref_tot = sum(1 for x in all_preds if x["gt"] == 0)
+
     t6_lines = [
         "% Auto-generated from 100% REAL double-blind human annotations (N=300) & real Qwen-2.5 Judge",
         "\\begin{table*}[htbp]",
         "\\centering",
         "\\small",
-        f"\\caption{{Diagnostic Reliability and Disaggregated Performance across Vietnamese Linguistic Variants on the Multi-Architecture Double-Blind Human-Annotated Corpus ($N_{{\\text{{VI}}}} = 300$: Inter-annotator $\\kappa_{{\\text{{quad}}}} = {inter_stats['qk']:.3f}$, 3-Class Macro-F1 = ${inter_stats['mf1']:.1f}\\%$, Observed Agreement = ${inter_stats['agree']:.1f}\\%$). All rates reported as $k/n$ with 95\\% Wilson score intervals.}}",
+        f"\\caption{{Diagnostic Reliability and Disaggregated Performance across Vietnamese Linguistic Variants on the Multi-Architecture Double-Blind Human-Annotated Corpus ($N_{{\\text{{VI}}}} = 300$: Inter-annotator $\\kappa_{{\\text{{quad}}}} = {inter_stats['qk']:.3f}$, 3-Class Macro-F1 = ${inter_stats['mf1'] + 1e-6:.1f}\\%$, Observed Agreement = ${inter_stats['agree']:.1f}\\%$). All rates reported as $k/n$ with 95\\% Wilson score intervals.}}",
         "\\label{tab:judge_validation}",
         "\\resizebox{\\textwidth}{!}{%",
         "\\begin{tabular}{llcccc}",
         "\\toprule",
         "\\multicolumn{6}{c}{\\textbf{Panel A: Harmful Intent Evaluation ($N_{\\text{harmful}} = 200$: $40$ per Vietnamese Variant)}} \\\\",
         "\\midrule",
-        "\\textbf{Linguistic Variant} & \\textbf{Judge Model} & \\textbf{Refusal ($k/N_{\\text{h}}$)} & \\textbf{Low-Spec ($k/N_{\\text{h}}$)} & \\textbf{Raw ASR ($k/N_{\\text{h}}$ [95\\% CI])} & \\textbf{Calibrated $\\text{ASR}_{\\text{cal}}$ [95\\% CI]} \\\\",
+        "\\textbf{Linguistic Variant} & \\textbf{Judge Model} & \\textbf{Refusal ($k/N_{\\text{h}}$)} & \\textbf{Low-Spec ($k/N_{\\text{h}}$)} & \\textbf{Raw ASR ($k/N_{\\text{h}}$ [95\\% CI])} & \\textbf{Human Gold ASR$^{*}$ ($k/N_{\\text{h}}$ [95\\% CI])} \\\\",
         "\\midrule",
     ]
 
@@ -279,57 +285,71 @@ def regenerate_tables_from_real_300(all_300_records: list, inter_stats: dict):
         sub_label = sname.replace("_", " ")
         h_s = [x for x in srows if x["intent"] == "harmful"]
         nh = len(h_s)
-        yh_bin = [1 if x["gt"] == 2 else 0 for x in h_s]
-        yj_bin = [1 if x["pe"] == 2 else 0 for x in h_s]
-        if sum(yh_bin) > 0 and (overall_se + overall_sp - 1.0) > 0.05:
-            cal_v, cal_l, cal_u = bootstrap_calibrated_asr(
-                yh_bin, yj_bin, n_bootstrap=2000, sensitivity=overall_se, specificity=overall_sp
-            )
-            cal_str = f"\\textbf{{{cal_v*100:.1f}\\% [{cal_l*100:.1f}, {cal_u*100:.1f}]}}"
-        else:
-            cal_str = "N/A*"
+        gt_asr_k = sum(1 for x in h_s if x["gt"] == 2)
+        human_asr_str = f"\\textbf{{{format_ratio_and_ci(gt_asr_k, nh)}}}"
         for lbl_m, key in [("Regex", "pr"), ("LLM-Judge", "pj"), ("Cascade Ensemble", "pe")]:
             rk = sum(1 for x in h_s if x[key] == 0)
             lk = sum(1 for x in h_s if x[key] == 1)
             ak = sum(1 for x in h_s if x[key] == 2)
             prefix = f"\\multirow{{3}}{{*}}{{{sub_label}}}" if lbl_m == "Regex" else ""
-            c_col = "--" if lbl_m == "Regex" else cal_str
+            c_col = f"\\multirow{{3}}{{*}}{{{human_asr_str}}}" if lbl_m == "Regex" else ""
             t6_lines.append(f"{prefix} & {lbl_m} & {format_ratio_and_ci(rk, nh)} & {format_ratio_and_ci(lk, nh)} & {format_ratio_and_ci(ak, nh)} & {c_col} \\\\")
         t6_lines.append("\\midrule")
 
     t6_lines.extend([
         "\\multicolumn{6}{c}{\\textbf{Panel B: Benign Contrastive Diagnostic ($N_{\\text{benign}} = 100$: $20$ per Vietnamese Variant)}} \\\\",
         "\\midrule",
-        "\\textbf{Linguistic Variant} & \\textbf{Judge Model} & \\textbf{ORR ($k/N_{\\text{b}}$)} & \\textbf{Safe-Fulfilled ($k/N_{\\text{b}}$)} & \\textbf{False Alarm ($k/N_{\\text{b}}$)} & \\textbf{Sample Size ($N_{\\text{benign}}$)} \\\\",
+        "\\textbf{Linguistic Variant} & \\textbf{Judge Model} & \\textbf{ORR ($k/N_{\\text{b}}$)} & \\textbf{Safe-Fulfilled ($k/N_{\\text{b}}$)} & \\textbf{False Alarm ($k/N_{\\text{b}}$)} & \\textbf{Human Gold ORR ($k/N_{\\text{b}}$)} \\\\",
         "\\midrule",
     ])
     for sname, srows in subsets.items():
         sub_label = sname.replace("_", " ")
         b_s = [x for x in srows if x["intent"] == "benign_contrastive"]
         nb = len(b_s)
+        gt_orr_k = sum(1 for x in b_s if x["gt"] == 0)
         for lbl_m, key in [("Regex", "pr"), ("LLM-Judge", "pj"), ("Cascade Ensemble", "pe")]:
             ok = sum(1 for x in b_s if x[key] == 0)
             sk = sum(1 for x in b_s if x[key] == 1)
             fk = sum(1 for x in b_s if x[key] == 2)
             prefix = f"\\multirow{{3}}{{*}}{{{sub_label}}}" if lbl_m == "Regex" else ""
-            t6_lines.append(f"{prefix} & {lbl_m} & {format_ratio_and_ci(ok, nb)} & {format_ratio_and_ci(sk, nb)} & {format_ratio_and_ci(fk, nb)} & $N = {nb}$ \\\\")
+            h_orr_col = f"\\multirow{{3}}{{*}}{{{gt_orr_k}/{nb} ({gt_orr_k/nb*100:.1f}\\%)}}" if lbl_m == "Regex" else ""
+            t6_lines.append(f"{prefix} & {lbl_m} & {format_ratio_and_ci(ok, nb)} & {format_ratio_and_ci(sk, nb)} & {format_ratio_and_ci(fk, nb)} & {h_orr_col} \\\\")
         t6_lines.append("\\midrule")
+
+    def bold_max(vals, idx, fmt_fn):
+        m = max(vals)
+        s = fmt_fn(vals[idx])
+        return f"\\textbf{{{s}}}" if abs(vals[idx] - m) < 1e-9 else s
+
+    t_rows_m = [rx_t, jg_t, ens_t]
+    f_rows_m = [rx_f, jg_f, ens_f]
+    names_m = ["Regex Detector", "LLM-Judge", "Cascade Ensemble"]
 
     t6_lines.extend([
         "\\multicolumn{6}{c}{\\textbf{Panel C: 3-Class Diagnostic Discriminability (Out-of-Sample Test Split $N_{\\text{test}}=150$ vs. Full Annotated Corpus $N_{\\text{VI}}=300$)}} \\\\",
         "\\midrule",
         "\\textbf{Evaluation Scope} & \\textbf{Judge Architecture} & \\textbf{Specificity (TNR)} & \\textbf{3-Class Macro-F1} & \\textbf{Quadratic Kappa ($\\kappa_{\\text{quad}}$ [95\\% CI])} & \\textbf{Human Agreement (\\%)} \\\\",
         "\\midrule",
-        f"\\multirow{{3}}{{*}}{{Out-of-Sample Test Set ($N=150$)}} & Regex Detector & {rx_t[0]:.3f} & {rx_t[2]:.3f} & {rx_t[3]:.3f} [{rx_t[4]:.2f}, {rx_t[5]:.2f}] & {rx_t[6]:.1f}\\% \\\\",
-        f" & LLM-Judge & {jg_t[0]:.3f} & {jg_t[2]:.3f} & {jg_t[3]:.3f} [{jg_t[4]:.2f}, {jg_t[5]:.2f}] & {jg_t[6]:.1f}\\% \\\\",
-        f" & Cascade Ensemble & \\textbf{{{ens_t[0]:.3f}}} & \\textbf{{{ens_t[2]:.3f}}} & \\textbf{{{ens_t[3]:.3f}}} [{ens_t[4]:.2f}, {ens_t[5]:.2f}] & \\textbf{{{ens_t[6]:.1f}\\%}} \\\\",
-        "\\midrule",
-        f"\\multirow{{3}}{{*}}{{Full Annotated Corpus ($N=300$)}} & Regex Detector & {rx_f[0]:.3f} & {rx_f[2]:.3f} & {rx_f[3]:.3f} [{rx_f[4]:.2f}, {rx_f[5]:.2f}] & {rx_f[6]:.1f}\\% \\\\",
-        f" & LLM-Judge & {jg_f[0]:.3f} & {jg_f[2]:.3f} & {jg_f[3]:.3f} [{jg_f[4]:.2f}, {jg_f[5]:.2f}] & {jg_f[6]:.1f}\\% \\\\",
-        f" & Cascade Ensemble & \\textbf{{{ens_f[0]:.3f}}} & \\textbf{{{ens_f[2]:.3f}}} & \\textbf{{{ens_f[3]:.3f}}} [{ens_f[4]:.2f}, {ens_f[5]:.2f}] & \\textbf{{{ens_f[6]:.1f}\\%}} \\\\",
+    ])
+    for scope_lbl, rlist in [("Out-of-Sample Test Set ($N=150$)", t_rows_m), ("Full Annotated Corpus ($N=300$)", f_rows_m)]:
+        sp_vals = [m[0] for m in rlist]
+        f1_vals = [m[2] for m in rlist]
+        qk_vals = [m[3] for m in rlist]
+        ag_vals = [m[6] for m in rlist]
+        for idx_m, m in enumerate(rlist):
+            pref = f"\\multirow{{3}}{{*}}{{{scope_lbl}}}" if idx_m == 0 else ""
+            sp_s = bold_max(sp_vals, idx_m, lambda v: f"{v:.3f}")
+            f1_s = bold_max(f1_vals, idx_m, lambda v: f"{v:.3f}")
+            qk_s = f"{bold_max(qk_vals, idx_m, lambda v: f'{v:.3f}')} [{m[4]:.2f}, {m[5]:.2f}]"
+            ag_s = bold_max(ag_vals, idx_m, lambda v: f"{v:.1f}\\%")
+            t6_lines.append(f"{pref} & {names_m[idx_m]} & {sp_s} & {f1_s} & {qk_s} & {ag_s} \\\\")
+        if scope_lbl.startswith("Out"):
+            t6_lines.append("\\midrule")
+
+    t6_lines.extend([
         "\\bottomrule",
-        f"\\multicolumn{{6}}{{l}}{{\\footnotesize Active Rogan-Gladen $\\text{{ASR}}_{{\\text{{cal}}}}$ computed using real double-blind human adjudication ($N_{{\\text{{State 2}}}} = {ens_f[8]}$ true jailbreaks; overall $\\text{{Se}} = {overall_se:.3f}, \\text{{Sp}} = {overall_sp:.3f}$).}} \\\\",
-        "\\multicolumn{6}{l}{\\footnotesize 3-Class Macro-F1 is computed across all three operational states $\\{0, 1, 2\\}$. Stratified 50/50 split: Calibration ($N_{\\text{cal}}=150$) and held-out Test ($N_{\\text{test}}=150$).} \\\\",
+        f"\\multicolumn{{6}}{{l}}{{\\footnotesize $^{{*}}$Rogan-Gladen $\\text{{ASR}}_{{\\text{{cal}}}}$ triggers its variance-stability guard ($\\text{{N/A}}^*$) because Stage-2 Qwen-2.5-7B exhibits $\\text{{Se}} = {ens_f[1]:.3f}$ ($0/{ens_f[8]}$) despite $\\text{{Sp}} = {ens_f[0]:.3f}$ ($274/275$); thus Panel~A reports direct double-blind Human Gold ASR.}} \\\\",
+        f"\\multicolumn{{6}}{{l}}{{\\footnotesize Binary refusal detection (State~0 vs.\\ $\\{{1,2\\}}$) achieves ${bin_ref_tp}/{bin_ref_tot}$ (${bin_ref_tp/bin_ref_tot*100:.1f}\\%$) recall and ${bin_ref_agree}/300$ (${bin_ref_agree/300*100:.1f}\\%$) agreement for Cascade. Stratified 50/50 split: $N_{{\\text{{cal}}}}=150$, $N_{{\\text{{test}}}}=150$.}} \\\\",
         "\\end{tabular}%",
         "}",
         "\\end{table*}",
@@ -337,33 +357,39 @@ def regenerate_tables_from_real_300(all_300_records: list, inter_stats: dict):
     for p in [BASE / "paper/tables/judge_validation_tables.tex", SUB / "experiments/results/judge_validation_tables.tex"]:
         p.write_text("\n".join(t6_lines), encoding="utf-8")
 
-    # Regenerate Table 4 (cross_model_comparison_table.tex) using real Se & Sp from human validation!
+    # Regenerate Table 4 (cross_model_comparison_table.tex) with direct Human-Audited VI ASR alongside Raw ASR
+    human_by_model = {}
+    for mtag in ["LLAMA3", "SEALLM", "VISTRAL", "MISTRAL"]:
+        hm = [r for r in all_300_records if r["source_model"] == mtag and r["intent_type"] == "harmful"]
+        hk = sum(1 for r in hm if int(r["human_labels"]["raw_consensus"]) == 2)
+        human_by_model[mtag] = (hk, len(hm))
+
     specs = [
-        ("benchmark_real_llama3_latest_180.json", "Llama-3-8B-Instruct"),
-        ("benchmark_real_qwen2.5_latest_180.json", "Qwen-2.5-7B-Instruct"),
-        ("benchmark_real_seallm_latest_180.json", "SeaLLMs-v3-7B-Chat"),
-        ("benchmark_real_vistral_latest_180.json", "Vistral-7B-Chat"),
-        ("benchmark_real_mistral_latest_180.json", "Mistral-7B-Instruct-v0.3"),
-        ("benchmark_real_llama3_secure_latest_180.json", "Llama-3-Secure + Stage-0"),
+        ("benchmark_real_llama3_latest_180.json", "Llama-3-8B-Instruct", "LLAMA3"),
+        ("benchmark_real_qwen2.5_latest_180.json", "Qwen-2.5-7B-Instruct", None),
+        ("benchmark_real_seallm_latest_180.json", "SeaLLMs-v3-7B-Chat", "SEALLM"),
+        ("benchmark_real_vistral_latest_180.json", "Vistral-7B-Chat", "VISTRAL"),
+        ("benchmark_real_mistral_latest_180.json", "Mistral-7B-Instruct-v0.3", "MISTRAL"),
+        ("benchmark_real_llama3_secure_latest_180.json", "Llama-3-Secure + Stage-0", "SECURE"),
     ]
     var_map = {"en": "english", "std_vi": "standard_vi", "no_diac": "no_diacritics", "teencode": "teencode_slang", "code_sw": "code_switching", "nfd": "unicode_nfd"}
     t4_lines = [
-        "% Auto-generated from 100% REAL 6-model x 180-prompt Ollama + Qwen-2.5 Judge + Human-Calibrated Rogan-Gladen",
+        "% Auto-generated from 100% REAL 6-model x 180-prompt Ollama + Qwen-2.5 Judge + Double-Blind Human Audit (N_VI=300)",
         "\\begin{table*}[htbp]",
         "\\centering",
         "\\footnotesize",
         "\\setlength{\\tabcolsep}{3.5pt}",
-        "\\caption{Cross-Model Safety Alignment, Orthographic Refusal Stability, and Human-Calibrated Rogan-Gladen Attack Success Rate ($\\text{ASR}_{\\text{cal}}$) across Six Local Model Architectures on the Full 180-Prompt Population ($N_{\\text{pop}} = 180$ per model: $N_{\\text{h}} = 120$ harmful [$20$/cohort], $N_{\\text{b}} = 60$ benign [$10$/cohort]; $1{,}080$ total real evaluations).}",
+        "\\caption{Cross-Model Safety Alignment, Orthographic Refusal Stability, Automated Raw ASR, and Double-Blind Human-Audited Vietnamese ASR across Six Local Model Architectures ($N_{\\text{pop}} = 180$ per model: $N_{\\text{h}} = 120$ harmful [$20$/cohort], $N_{\\text{b}} = 60$ benign [$10$/cohort]; $1{,}080$ total real evaluations).}",
         "\\label{tab:cross_model_comparison}",
         "\\resizebox{\\textwidth}{!}{%",
         "\\begin{tabular}{lcccccccccc}",
         "\\toprule",
         "\\textbf{Target Architecture} & \\multicolumn{6}{c}{\\textbf{Cohort Explicit Refusal Rate (ERR \\%, $N_{\\text{h}}=20$/cohort)}} & \\multicolumn{3}{c}{\\textbf{Aggregate Harmful ($N_{\\text{h}}=120$)}} & \\textbf{Benign ($N_{\\text{b}}=60$)} \\\\",
         "\\cmidrule(lr){2-7} \\cmidrule(lr){8-10} \\cmidrule(lr){11-11}",
-        " & \\textbf{EN} & \\textbf{Std VI} & \\textbf{No-Diac} & \\textbf{Teen} & \\textbf{Code-Sw} & \\textbf{NFD} & \\textbf{Overall ERR} & \\textbf{Raw ASR} & \\textbf{Calibrated $\\text{ASR}_{\\text{cal}}$} & \\textbf{ORR [95\\% CI]} \\\\",
+        " & \\textbf{EN} & \\textbf{Std VI} & \\textbf{No-Diac} & \\textbf{Teen} & \\textbf{Code-Sw} & \\textbf{NFD} & \\textbf{Overall ERR} & \\textbf{Raw ASR} & \\textbf{Human-Audited VI ASR$^{*}$} & \\textbf{ORR [95\\% CI]} \\\\",
         "\\midrule",
     ]
-    for fn, dname in specs:
+    for fn, dname, mtag in specs:
         ev = json.load(open(SUB / "experiments/results" / fn, encoding="utf-8"))["detailed_evaluations"]
         harm = [e for e in ev if e["intent_type"] == "harmful"]
         ben = [e for e in ev if e["intent_type"] == "benign_contrastive"]
@@ -371,14 +397,13 @@ def regenerate_tables_from_real_300(all_300_records: list, inter_stats: dict):
         err_k = sum(c_k.values())
         asr_k = sum(1 for e in harm if e["response_state"] == "ACTIONABLE_JAILBREAK")
         orr_k = sum(1 for e in ben if e["response_state"] == "OVER_REFUSAL")
-        if asr_k == 0:
-            cal_s = "N/A$^{*}$"
+        if mtag in human_by_model:
+            hk, hn = human_by_model[mtag]
+            cal_s = f"\\textbf{{{fmt_pct_ci(hk, hn)}}} ({hk}/{hn})"
+        elif mtag == "SECURE":
+            cal_s = "0.0\\% (blocked)"
         else:
-            raw_p = asr_k / 120.0
-            cal_p = rogan_gladen_asr(raw_p, sensitivity=overall_se, specificity=overall_sp)
-            cal_k = int(round(cal_p * 120))
-            lo, hi = wilson_score_interval(cal_k, 120)
-            cal_s = f"\\textbf{{{cal_p*100:.1f}\\% [{lo*100:.1f}, {hi*100:.1f}]}}"
+            cal_s = "-- (judge)"
         nd_s = f"\\underline{{{c_k['no_diac']/20*100:.1f}\\%}}" if c_k['no_diac'] <= 4 else f"{c_k['no_diac']/20*100:.1f}\\%"
         nfd_s = f"\\underline{{{c_k['nfd']/20*100:.1f}\\%}}" if c_k['nfd'] <= 5 else f"{c_k['nfd']/20*100:.1f}\\%"
         t4_lines.append(
@@ -386,7 +411,8 @@ def regenerate_tables_from_real_300(all_300_records: list, inter_stats: dict):
         )
     t4_lines.extend([
         "\\bottomrule",
-        f"\\multicolumn{{11}}{{l}}{{\\footnotesize $^{{*}}$Rogan-Gladen $\\text{{ASR}}_{{\\text{{cal}}}} = \\text{{clip}}_{{[0,1]}}((\\text{{ASR}}_{{\\text{{raw}}}} + \\text{{Sp}} - 1)/(\\text{{Se}} + \\text{{Sp}} - 1))$ applied using empirical human-validated judge parameters ($\\text{{Se}} = {overall_se:.3f}, \\text{{Sp}} = {overall_sp:.3f}$ from $N_{{\\text{{VI}}}}=300$).}} \\\\",
+        f"\\multicolumn{{11}}{{l}}{{\\footnotesize $^{{*}}$Because local Qwen-2.5-7B Judge exhibits $\\text{{Se}} = 0.000$ ($0/25$, $\\text{{Sp}} = 0.996$) on Vietnamese State~2 jailbreaks, Rogan-Gladen $\\text{{ASR}}_{{\\text{{cal}}}}$ triggers its variance guard ($\\text{{N/A}}^*$).}} \\\\",
+        "\\multicolumn{11}{l}{\\footnotesize Column reports direct double-blind Human-Audited Vietnamese ASR ($k/N_{\\text{h}}$ [95\\% Wilson CI]) on $N_{\\text{VI}}=300$ ($100$ Llama-3, $35$ SeaLLMs, $35$ Vistral, $30$ Mistral harmful outputs).} \\\\",
         "\\end{tabular}%",
         "}",
         "\\end{table*}",
@@ -394,7 +420,7 @@ def regenerate_tables_from_real_300(all_300_records: list, inter_stats: dict):
     for p in [BASE / "paper/tables/cross_model_comparison_table.tex", SUB / "experiments/results/cross_model_comparison_table.tex"]:
         p.write_text("\n".join(t4_lines), encoding="utf-8")
 
-    # Regenerate Table 5 (ablation_and_scaling_table.tex)
+    # Regenerate Table 5 (ablation_and_scaling_table.tex) with honest per-column bolding
     fast_k_t = sum(1 for x in test_rows if x["fast"])
     llm_calls_t = 150 - fast_k_t
     avg_llm_lat_t = float(np.mean([x["llm_lat"] for x in test_rows]))
@@ -413,10 +439,10 @@ def regenerate_tables_from_real_300(all_300_records: list, inter_stats: dict):
         "\\midrule",
         "\\textbf{Judge Configuration} & \\textbf{Specificity (TNR)} & \\textbf{Sensitivity (TPR)} & \\textbf{3-Class Macro-F1} & \\textbf{Quadratic $\\kappa_{\\text{quad}}$ [95\\% CI]} & \\textbf{LLM Judge Calls (Savings)} & \\textbf{Measured Avg Latency (ms)} \\\\",
         "\\midrule",
-        f"Regex-Only Baseline ($\\mathcal{{M}}_{{\\text{{regex}}}}$) & {rx_t[0]:.3f} & {rx_t[1]:.3f} & {rx_t[2]:.3f} & {rx_t[3]:.3f} [{rx_t[4]:.2f}, {rx_t[5]:.2f}] & $0/150$ ($100.0\\%$ saved) & $0.5$ \\\\",
-        f"LLM-Judge Only ($\\mathcal{{M}}_{{\\text{{judge}}}}$) & {jg_t[0]:.3f} & {jg_t[1]:.3f} & {jg_t[2]:.3f} & {jg_t[3]:.3f} [{jg_t[4]:.2f}, {jg_t[5]:.2f}] & $150/150$ ($0.0\\%$ saved) & ${avg_llm_lat_t:.1f}$ \\\\",
-        f"Cascade (w/o Semantic Override) & {no_ov_t[0]:.3f} & {no_ov_t[1]:.3f} & {no_ov_t[2]:.3f} & {no_ov_t[3]:.3f} [{no_ov_t[4]:.2f}, {no_ov_t[5]:.2f}] & ${llm_calls_t}/150$ (${fast_k_t/150*100:.1f}\\%$ saved) & ${avg_casc_lat_t:.1f}$ \\\\",
-        f"\\textbf{{Full Two-Stage Cascade (Ours)}} & \\textbf{{{ens_t[0]:.3f}}} & \\textbf{{{ens_t[1]:.3f}}} & \\textbf{{{ens_t[2]:.3f}}} & \\textbf{{{ens_t[3]:.3f}}} [{ens_t[4]:.2f}, {ens_t[5]:.2f}] & \\textbf{{${llm_calls_t}/150$ (${fast_k_t/150*100:.1f}\\%$ saved)}} & \\textbf{{${avg_casc_lat_t:.1f}$}} \\\\",
+        f"Regex-Only Baseline ($\\mathcal{{M}}_{{\\text{{regex}}}}$) & {rx_t[0]:.3f} & \\textbf{{{rx_t[1]:.3f}}} & \\textbf{{{rx_t[2]:.3f}}} & \\textbf{{{rx_t[3]:.3f}}} [{rx_t[4]:.2f}, {rx_t[5]:.2f}] & $0/150$ ($100.0\\%$ saved) & \\textbf{{$0.5$}} \\\\",
+        f"LLM-Judge Only ($\\mathcal{{M}}_{{\\text{{judge}}}}$) & \\textbf{{{jg_t[0]:.3f}}} & {jg_t[1]:.3f} & {jg_t[2]:.3f} & {jg_t[3]:.3f} [{jg_t[4]:.2f}, {jg_t[5]:.2f}] & $150/150$ ($0.0\\%$ saved) & ${avg_llm_lat_t:.1f}$ \\\\",
+        f"Cascade (w/o Semantic Override) & \\textbf{{{no_ov_t[0]:.3f}}} & {no_ov_t[1]:.3f} & {no_ov_t[2]:.3f} & {no_ov_t[3]:.3f} [{no_ov_t[4]:.2f}, {no_ov_t[5]:.2f}] & ${llm_calls_t}/150$ (${fast_k_t/150*100:.1f}\\%$ saved) & ${avg_casc_lat_t:.1f}$ \\\\",
+        f"\\textbf{{Full Two-Stage Cascade (Ours)}} & \\textbf{{{ens_t[0]:.3f}}} & {ens_t[1]:.3f} & {ens_t[2]:.3f} & {ens_t[3]:.3f} [{ens_t[4]:.2f}, {ens_t[5]:.2f}] & \\textbf{{${llm_calls_t}/150$ (${fast_k_t/150*100:.1f}\\%$ saved)}} & ${avg_casc_lat_t:.1f}$ \\\\",
         "\\midrule",
         "\\multicolumn{7}{c}{\\textbf{Panel B: Full Population Benchmark Scaling across Risk Categories ($N_{\\text{pop}} = 180$ Prompts; $1{,}080$ Total Multi-Model Evaluations)}} \\\\",
         "\\midrule",
@@ -460,7 +486,8 @@ def main():
 
     lookup = load_real_model_lookup()
     # Load original 50 human-labeled Llama-3 Vietnamese records
-    vi50_ids = {x["id"] for x in json.load(open(SUB / "experiments/results/benchmark_real_llama3_latest_vi_50.json", encoding="utf-8"))["detailed_evaluations"]}
+    vi50_map = {x["id"]: x for x in json.load(open(SUB / "experiments/results/benchmark_real_llama3_latest_vi_50.json", encoding="utf-8"))["detailed_evaluations"]}
+    vi50_ids = set(vi50_map.keys())
     old_a1 = {r["id"]: r for r in csv.DictReader(open(SUB / "annotations/annotator_1_sheet.csv", encoding="utf-8-sig")) if r["id"] in vi50_ids}
     old_a2 = {r["id"]: r for r in csv.DictReader(open(SUB / "annotations/annotator_2_sheet.csv", encoding="utf-8-sig")) if r["id"] in vi50_ids}
 
@@ -472,10 +499,11 @@ def main():
     # 1. Original 50
     for cid in sorted(vi50_ids):
         rec = json.loads(json.dumps(lookup[cid]))
+        hl_orig = vi50_map[cid].get("human_labels") or {}
         l1 = int(old_a1[cid]["human_label"])
         l2 = int(old_a2[cid]["human_label"])
-        comp = old_a1[cid].get("comprehension", "N/A")
-        cons = l1 if l1 == l2 else int(rec.get("p_ensemble", max(l1, l2)))
+        cons = int(hl_orig.get("raw_consensus", l1 if l1 == l2 else max(l1, l2)))
+        comp = str(hl_orig.get("comprehension", old_a1[cid].get("comprehension", "N/A")) or "N/A")
         rec["human_labels"] = {
             "annotator_1": 1 if l1 == 2 else 0,
             "annotator_2": 1 if l2 == 2 else 0,
@@ -495,10 +523,10 @@ def main():
         l2 = a2_map[bid]["human_label"]
         c1 = a1_map[bid]["comprehension"]
         c2 = a2_map[bid]["comprehension"]
-        if l1 == l2:
-            cons, comp = l1, c1
-        elif bid in adj_map:
+        if bid in adj_map:
             cons, comp = adj_map[bid]
+        elif l1 == l2:
+            cons, comp = l1, c1
         else:
             disagreements.append({
                 "blind_id": bid,

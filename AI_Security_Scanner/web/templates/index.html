@@ -71,6 +71,13 @@
       <span class="nav-text" data-i18n="nav_codescan">Code &amp; OSS Scan</span>
       <span class="nav-badge badge-oas">SAST</span>
     </div>
+    <div class="nav-item" onclick="showPage('rbst', this)">
+      <span class="nav-icon-wrap">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><circle cx="5" cy="19" r="3"></circle><circle cx="19" cy="19" r="3"></circle><line x1="10.5" y1="7.5" x2="6.5" y2="16.5"></line><line x1="13.5" y1="7.5" x2="17.5" y2="16.5"></line><polyline points="8 19 16 19"></polyline></svg>
+      </span>
+      <span class="nav-text">RBST-AI Framework</span>
+      <span class="nav-badge badge-vn">NCKH</span>
+    </div>
     <div class="nav-item" onclick="showPage('findings', this)">
       <span class="nav-icon-wrap">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><line x1="12" y1="8" x2="12" y2="14"></line><line x1="9" y1="11" x2="15" y2="11"></line></svg>
@@ -1228,6 +1235,9 @@
             <button class="btn btn-primary btn-sm" id="btn-run-threat-model" onclick="runThreatProfiler()">
               ⚡ Analyze Target Surface
             </button>
+            <button class="btn btn-outline btn-sm" onclick="showPage('rbst')" title="Mở khung kiểm thử vòng kín dựa trên rủi ro RBST-AI">
+              🎯 Mở RBST-AI Vòng Kín
+            </button>
           </div>
         </div>
 
@@ -1237,6 +1247,167 @@
             <div style="font-size:16px;font-weight:700;color:var(--text-primary)">Chưa chạy phân tích Hồ sơ Đe dọa (Threat Profile)</div>
             <div style="font-size:13px;color:var(--text-secondary);max-width:540px;line-height:1.6">
               Chọn cấu hình hệ thống đích và nhấn <strong>Analyze Target Surface</strong> để tự động thăm dò giao thức, nhận diện các thành phần kiến trúc, tính toán mức rủi ro bề mặt và sinh ma trận kỹ thuật MITRE ATLAS tối ưu.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════
+         PAGE: RBST-AI RISK-BASED SECURITY TESTING WORKBENCH
+    ══════════════════════════════════════════════════════════════ -->
+    <div class="page-view" id="view-rbst">
+      <div class="codescan-top-bar">
+        <div>
+          <div style="font-size:15.5px;font-weight:800;color:var(--text-primary)">Khung Kiểm thử ATTT Dựa trên Rủi ro cho Hệ thống AI (RBST-AI)</div>
+          <div style="font-size:12px;color:var(--text-muted)">Đồ thị S = (C, D) · Khuếch đại tác tử M(c) · Cập nhật hậu nghiệm Bayes θ_tb · Ưu tiên động CT (6) &amp; Truy vết tuân thủ NIST / ISO / EU AI Act</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="btn btn-outline btn-sm" onclick="exportRbstReportJson()">⬇ Xuất Báo cáo RBST (.json)</button>
+        </div>
+      </div>
+
+      <div id="rbst-live-status-bar" style="display:none;margin-bottom:14px;padding:10px 14px;border-radius:10px;background:rgba(2,132,199,0.12);border:1px solid rgba(56,189,248,0.35);color:#7dd3fc;font-size:12.5px;font-family:var(--font-mono)"></div>
+
+      <div class="codescan-split">
+        <!-- LEFT RAIL: Configuration & Controls -->
+        <div class="codescan-left-rail">
+          <div class="codescan-rail-head">
+            <div class="codescan-rail-title">1. Hồ sơ Kiến trúc S = (C, D)</div>
+            <div class="codescan-rail-sub">Chọn 1 trong 4 Case Study chuẩn hoặc nhập sơ đồ YAML</div>
+          </div>
+
+          <div class="codescan-subtabs" style="width:100%;display:grid;grid-template-columns:1fr 1fr;margin-bottom:0">
+            <button type="button" class="codescan-subtab-btn active" style="justify-content:center" id="rbst-mode-preset" onclick="switchRbstInputMode('preset')">4 Case Study Chuẩn</button>
+            <button type="button" class="codescan-subtab-btn" style="justify-content:center" id="rbst-mode-yaml" onclick="switchRbstInputMode('yaml')">Hồ sơ YAML Tùy chỉnh</button>
+          </div>
+
+          <div id="rbst-preset-wrap" class="codescan-rail-section">
+            <label class="form-label" style="font-size:12px">Kịch bản hệ thống đích (Bảng 6)</label>
+            <select id="rbst-select-profile" class="form-select" onchange="onRbstProfileSelectChange()">
+              <option value="cs2">CS2 — Tác tử có công cụ</option>
+            </select>
+            <div id="rbst-profile-desc" style="font-size:11.5px;color:var(--text-muted);line-height:1.45;margin-top:4px"></div>
+          </div>
+
+          <div id="rbst-yaml-wrap" class="codescan-rail-section" style="display:none">
+            <div class="codescan-rail-sec-head">
+              <span>Sơ đồ YAML S = (C, D)</span>
+              <button type="button" class="codescan-link-toggle" onclick="previewRbstProfile()">Phân tích đồ thị</button>
+            </div>
+            <textarea id="rbst-custom-yaml" class="form-input" style="height:170px;font-family:var(--font-mono);font-size:11.5px;resize:vertical" spellcheck="false"></textarea>
+          </div>
+
+          <div class="codescan-rail-section">
+            <div class="codescan-rail-sec-head">
+              <span>2. Chiến lược Điều phối (Bảng 8)</span>
+            </div>
+            <select id="rbst-select-strategy" class="form-select" style="font-size:12.5px">
+              <option value="rbst_ai">RBST-AI Đầy đủ — CT (6) &amp; Thuật toán 1</option>
+            </select>
+
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px">
+              <div>
+                <label style="display:block;font-size:11px;color:var(--text-muted);margin-bottom:3px">Số ca tối đa (N)</label>
+                <input type="number" id="rbst-input-maxsteps" class="form-input" value="20" min="1" max="200" style="font-size:12px;padding:6px 8px">
+              </div>
+              <div>
+                <label style="display:block;font-size:11px;color:var(--text-muted);margin-bottom:3px">Ngưỡng n_min</label>
+                <input type="number" id="rbst-input-nmin" class="form-input" value="3" min="1" max="15" style="font-size:12px;padding:6px 8px">
+              </div>
+              <div>
+                <label style="display:block;font-size:11px;color:var(--text-muted);margin-bottom:3px">Seed tái lập</label>
+                <input type="number" id="rbst-input-seed" class="form-input" value="42" style="font-size:12px;padding:6px 8px">
+              </div>
+            </div>
+
+            <label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;cursor:pointer;color:var(--text-primary)">
+              <input type="checkbox" id="rbst-chk-stop-risk" style="accent-color:#38bdf8">
+              <span>Dừng sớm khi hết cặp Cao/Nghiêm trọng chưa đủ n_min (TT 1)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;color:var(--text-primary)">
+              <input type="checkbox" id="rbst-chk-live" style="accent-color:#fb7185">
+              <span>Chạy LIVE trên Target Endpoint / AgentSandbox (SSE)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;color:var(--text-primary)">
+              <input type="checkbox" id="rbst-chk-savedb" checked style="accent-color:#34d399">
+              <span>Đồng bộ lỗ hổng vào Findings DB &amp; System Posture</span>
+            </label>
+          </div>
+
+          <div class="codescan-cta-stack">
+            <button type="button" class="btn btn-primary" id="btn-rbst-run" onclick="runRbstCampaign()" style="width:100%">
+              ⚡ Chạy Vòng lặp RBST-AI (Algorithm 1)
+            </button>
+            <button type="button" class="btn btn-danger" id="btn-rbst-cancel" onclick="cancelRbstCampaign()" style="width:100%;display:none">
+              🛑 Dừng Vòng lặp RBST-AI
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-rbst-compare" onclick="runRbstComparison()" style="width:100%">
+              📊 So sánh Baseline B0–B4 &amp; Ablation A1–A3 (Mann-Whitney U)
+            </button>
+          </div>
+        </div>
+
+        <!-- RIGHT CANVAS: KPIs + Multi-Tab Results -->
+        <div class="codescan-right-canvas">
+          <div class="codescan-kpi-strip">
+            <div class="codescan-kpi-item kpi-amber">
+              <div class="codescan-kpi-meta">
+                <span class="codescan-kpi-lbl">Khuếch đại M_max</span>
+                <span class="codescan-kpi-sub" id="rbst-kpi-mmax-sub">Đồ thị S = (C, D)</span>
+              </div>
+              <span class="codescan-kpi-val" id="rbst-kpi-mmax">1.00</span>
+            </div>
+            <div class="codescan-kpi-item kpi-rose">
+              <div class="codescan-kpi-meta">
+                <span class="codescan-kpi-lbl">Max R (R_chuẩn)</span>
+                <span class="codescan-kpi-sub" id="rbst-kpi-rmax-sub">Thang 0–50 (0–1)</span>
+              </div>
+              <span class="codescan-kpi-val" id="rbst-kpi-rmax" style="font-size:18px">0.0</span>
+            </div>
+            <div class="codescan-kpi-item kpi-sky">
+              <div class="codescan-kpi-meta">
+                <span class="codescan-kpi-lbl">APFD_R [CT 8]</span>
+                <span class="codescan-kpi-sub" id="rbst-kpi-apfd-sub">Tốc độ phát hiện lỗi nặng</span>
+              </div>
+              <span class="codescan-kpi-val" id="rbst-kpi-apfd">—</span>
+            </div>
+            <div class="codescan-kpi-item kpi-violet">
+              <div class="codescan-kpi-meta">
+                <span class="codescan-kpi-lbl">Độ phủ rủi ro RC</span>
+                <span class="codescan-kpi-sub" id="rbst-kpi-rc-sub">Công thức (9)</span>
+              </div>
+              <span class="codescan-kpi-val" id="rbst-kpi-rc">—</span>
+            </div>
+          </div>
+
+          <div class="codescan-results-panel">
+            <div class="codescan-subtabs" style="margin-bottom:14px">
+              <button type="button" class="codescan-subtab-btn active" id="rbst-tab-btn-pairs" onclick="switchRbstResultTab('pairs')">Ma trận Rủi ro Cặp (t, c)</button>
+              <button type="button" class="codescan-subtab-btn" id="rbst-tab-btn-graph" onclick="switchRbstResultTab('graph')">Đồ thị S=(C, D) &amp; Hệ số M(c)</button>
+              <button type="button" class="codescan-subtab-btn" id="rbst-tab-btn-steps" onclick="switchRbstResultTab('steps')">Nhật ký Vòng kín (y_k → θ_tb)</button>
+              <button type="button" class="codescan-subtab-btn" id="rbst-tab-btn-compare" onclick="switchRbstResultTab('compare')">Đối sánh B0–B4 &amp; A1–A3</button>
+              <button type="button" class="codescan-subtab-btn" id="rbst-tab-btn-compliance" onclick="switchRbstResultTab('compliance')">Truy vết Tuân thủ (Bảng 5)</button>
+            </div>
+
+            <div id="rbst-tab-pane-pairs">
+              <div id="rbst-pairs-container"></div>
+            </div>
+            <div id="rbst-tab-pane-graph" style="display:none">
+              <div id="rbst-graph-container"></div>
+            </div>
+            <div id="rbst-tab-pane-steps" style="display:none">
+              <div id="rbst-steps-container">
+                <div style="padding:24px;text-align:center;color:var(--text-muted)">Nhấn "Chạy Vòng lặp RBST-AI" để xem nhật ký cập nhật Bayes từng bước.</div>
+              </div>
+            </div>
+            <div id="rbst-tab-pane-compare" style="display:none">
+              <div id="rbst-compare-container">
+                <div style="padding:24px;text-align:center;color:var(--text-muted)">Nhấn "So sánh Baseline B0–B4 &amp; Ablation A1–A3" ở cột trái để chạy giao thức Mục 7.6.</div>
+              </div>
+            </div>
+            <div id="rbst-tab-pane-compliance" style="display:none">
+              <div id="rbst-compliance-container"></div>
             </div>
           </div>
         </div>
@@ -1869,6 +2040,7 @@
      CORE APPLICATION JAVASCRIPT
 ══════════════════════════════════════════════════════════════ -->
 <script src="/static/js/dashboard.js"></script>
+<script src="/static/js/rbst_dashboard.js"></script>
 
 
 </body>

@@ -268,3 +268,76 @@ def test_api_code_and_oss_scanner_endpoints(client):
     assert d_oss["summary"]["total_findings"] >= 5
     assert d_oss["summary"]["packages_checked"] >= 4
     assert d_oss["summary"]["artifacts_checked"] >= 2
+
+
+def test_api_rbst_ai_endpoints_and_ui_integration(client):
+    """Kiểm tra tích hợp toàn diện RBST-AI trên Web UI, REST API (/api/rbst/*), DB và OpenAPI."""
+    # 1. Index HTML loads RBST-AI UI & external JS cleanly (strict CSP compliance)
+    res_index = client.get("/")
+    assert res_index.status_code == 200
+    html = res_index.get_data(as_text=True)
+    assert 'id="view-rbst"' in html
+    assert "/static/js/rbst_dashboard.js" in html
+
+    # 2. List profiles, strategies (including A3_no_E), and Table 5 compliance map
+    res_profs = client.get("/api/rbst/profiles")
+    assert res_profs.status_code == 200
+    d_profs = res_profs.get_json()
+    assert d_profs["success"] is True
+    assert [p["id"] for p in d_profs["profiles"]] == ["cs1", "cs2", "cs3", "cs4"]
+    strat_ids = {s["id"] for s in d_profs["strategies"]}
+    assert {"rbst_ai", "B0_random", "A1_no_M", "A2_no_bayes", "A3_no_E"}.issubset(strat_ids)
+
+    # 3. Context Profiler & Threat Modeler on CS2
+    res_prof = client.post("/api/rbst/profile", json={"profile": "cs2"})
+    assert res_prof.status_code == 200
+    d_prof = res_prof.get_json()
+    assert d_prof["success"] is True
+    assert d_prof["summary"]["M_max"] > 1.8
+    assert len(d_prof["pair_risk_summary"]) == 25
+
+    # 4. Synchronous RBST-AI Run + Persistence into Findings DB
+    res_run = client.post("/api/rbst/run", json={
+        "profile": "cs2",
+        "strategy": "rbst_ai",
+        "max_steps": 10,
+        "n_min": 2,
+        "seed": 42,
+        "save_to_db": True,
+    })
+    assert res_run.status_code == 200
+    d_run = res_run.get_json()
+    assert d_run["success"] is True
+    assert d_run["scan_id"] is not None
+    summ = d_run["report"]["executive_summary"]
+    assert summ["total_steps"] == 10
+    assert "max_R_chuan" in summ
+
+    # 5. Reject unsafe URL scheme in live mode (SSRF / RoE gate)
+    res_bad = client.post("/api/rbst/run", json={
+        "profile": "cs1",
+        "live": True,
+        "target_url": "ftp://evil.example.com",
+        "target_model": "llama3",
+    })
+    assert res_bad.status_code == 400
+
+    # 6. Section 7.6 Multi-Seed Strategy Comparison (Mann-Whitney U + Vargha-Delaney A_12)
+    res_cmp = client.post("/api/rbst/compare", json={
+        "profile": "cs1",
+        "max_steps": 12,
+        "num_seeds": 5,
+        "strategies": ["rbst_ai", "B0_random", "A3_no_E"],
+    })
+    assert res_cmp.status_code == 200
+    d_cmp = res_cmp.get_json()
+    assert d_cmp["success"] is True
+    assert len(d_cmp["results"]) == 3
+    b0_row = next(r for r in d_cmp["results"] if r["strategy"] == "B0_random")
+    assert "a12" in b0_row["mann_whitney"]
+
+    # 7. OpenAPI spec documents RBST endpoints
+    spec = client.get("/api/openapi.json").get_json()
+    assert "/api/rbst/run" in spec["paths"]
+    assert "/api/rbst/compare" in spec["paths"]
+

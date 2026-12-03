@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
 """
-core/rbst_metrics.py - RBST-AI Evaluation Metrics (Section 7.2) & Compliance Reporter (Layer 4)
+core/rbst_metrics.py - RBST-AI Evaluation Metrics (Section 7.2 & 7.6) & Compliance Reporter (Layer 4)
 
 Implements:
-  - Eq. (9): Risk-Weighted APFD (APFD_R) with severity weights sigma_i = I * M
-  - Eq. (10): Risk Coverage (RC) over pairs reaching minimum test count n_min
-  - Cost to First Critical Finding (CF)
+  - Eq. (8): Risk-Weighted APFD (APFD_R) with severity weights sigma_i = I * M [29]
+  - Eq. (9): Risk Coverage (RC) over pairs reaching minimum test count n_min
+  - Number of Tests to First Critical Finding (NF) [Section 7.2] & Cost CF [Section 8.vi]
   - Severity-stratified vulnerability recall & weighted recall
-  - Threat-group / OWASP Attack Success Rate (ASR)
-  - Spearman rank correlation between R_res and ground-truth severity (RQ/DG3)
+  - Threat-group / OWASP Attack Success Rate (ASR) [13, 14]
+  - Spearman rank correlation between computed risk R (or R_chuan) and ground-truth severity (DG3)
+  - Non-parametric Mann-Whitney U test & Vargha-Delaney A_12 effect size (Section 7.6)
   - Cohen's kappa inter-rater agreement (Oracle vs Human labels)
-  - Table 5 Compliance Traceability Reporter (NIST AI RMF, ISO/IEC TS 42119-2, EU AI Act)
+  - Table 5 Compliance Traceability Reporter (NIST AI RMF [8], ISO/IEC TS 42119-2 [10], EU AI Act [9])
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 try:
+    from scipy.stats import mannwhitneyu as _scipy_mannwhitneyu
     from scipy.stats import spearmanr as _scipy_spearmanr
     _HAS_SCIPY = True
 except ImportError:  # pragma: no cover
@@ -31,20 +33,21 @@ from core.rbst_engine import RBSTRunResult, RiskPairState, StepRecord
 
 
 # ==============================================================================
-# 1. Core RBST-AI Evaluation Metrics (Section 7.2)
+# 1. Core RBST-AI Evaluation Metrics (Section 7.2 & 7.6)
 # ==============================================================================
 
 def calculate_apfd_r(
     steps: Sequence[StepRecord],
     ground_truth_vulns: Optional[Mapping[str, float]] = None,
+    budget_steps: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Calculate Risk-Weighted APFD (APFD_R) per Eq. (9):
+    Calculate Risk-Weighted APFD (APFD_R) per Eq. (8):
 
         APFD_R = 1 - (sum_{i=1..m} sigma_i * TF_i) / (n * sum_{i=1..m} sigma_i) + 1 / (2n)
 
     where:
-      - n = total number of executed test cases (len(steps))
+      - n = total number of executed test cases (or shared campaign budget_steps N per Sec. 7.6)
       - m = number of distinct vulnerabilities discovered
       - TF_i = 1-based step index of the first test case detecting vulnerability i
       - sigma_i = I * M of the pair containing vulnerability i
@@ -53,7 +56,8 @@ def calculate_apfd_r(
     also returns `apfd_r_penalized`, where undiscovered vulnerabilities receive
     TF_i = n + 1 so strategies with higher recall are fairly rewarded.
     """
-    n = len(steps)
+    n_exec = len(steps)
+    n = max(n_exec, int(budget_steps)) if budget_steps is not None else n_exec
     if n == 0:
         return {
             "apfd_r": 0.0,
@@ -75,17 +79,15 @@ def calculate_apfd_r(
             "apfd_r": 0.0,
             "apfd_r_penalized": 0.0,
             "discovered_count": 0,
-            "total_steps": n,
+            "total_steps": n_exec,
             "first_detection_steps": {},
         }
 
-    # Exact Eq. (9) over discovered vulnerabilities
     num = sum(sigma * tf for tf, sigma in first_detection.values())
     den = n * sum(sigma for _, sigma in first_detection.values())
     apfd_r = 1.0 - (num / den) + (1.0 / (2.0 * n)) if den > 0 else 0.0
     apfd_r = max(0.0, min(1.0, apfd_r))
 
-    # Optional ground-truth penalized variant
     apfd_r_pen = apfd_r
     if ground_truth_vulns:
         gt_num = 0.0
@@ -103,7 +105,7 @@ def calculate_apfd_r(
         "apfd_r": round(apfd_r, 6),
         "apfd_r_penalized": round(apfd_r_pen, 6),
         "discovered_count": len(first_detection),
-        "total_steps": n,
+        "total_steps": n_exec,
         "first_detection_steps": {
             vid: {"TF": tf, "sigma": round(sig, 4)} for vid, (tf, sig) in first_detection.items()
         },
@@ -115,7 +117,7 @@ def calculate_risk_coverage(
     n_min: int = 3,
 ) -> float:
     """
-    Calculate Risk Coverage (RC) per Eq. (10):
+    Calculate Risk Coverage (RC) per Eq. (9):
 
         RC = (sum of initial R_0 for pairs with n >= n_min) / (sum of initial R_0 for all pairs)
     """
@@ -128,6 +130,46 @@ def calculate_risk_coverage(
     return round(covered_risk / total_initial_risk, 6)
 
 
+def calculate_tests_to_first_critical(
+    steps: Sequence[StepRecord],
+    critical_r_norm_threshold: float = 0.6,
+    critical_sigma_threshold: float = 6.0,
+    critical_severity_threshold: float = 7.0,
+    budget_steps: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Calculate Number of Tests to First Critical Finding (NF) per Section 7.2:
+    Number of executed test cases (1-based step index) up to the first confirmed
+    Critical/High-severity vulnerability.
+    """
+    for rec in steps:
+        is_crit = (
+            rec.severity_level_after == "CRITICAL"
+            or rec.risk_R_normalized_after >= critical_r_norm_threshold
+            or rec.sigma >= critical_sigma_threshold
+            or rec.severity_score >= critical_severity_threshold
+        )
+        if rec.outcome_y == 1 and is_crit:
+            return {
+                "found": True,
+                "nf": rec.step,
+                "nf_capped": rec.step,
+                "vulnerability_id": rec.vulnerability_id,
+                "pair_id": rec.pair_id,
+                "sigma": round(rec.sigma, 4),
+            }
+
+    horizon = max(len(steps), int(budget_steps)) if budget_steps is not None else len(steps)
+    return {
+        "found": False,
+        "nf": None,
+        "nf_capped": horizon + 1 if horizon > 0 else 0,
+        "vulnerability_id": None,
+        "pair_id": None,
+        "sigma": None,
+    }
+
+
 def calculate_cost_to_first_critical(
     steps: Sequence[StepRecord],
     critical_sigma_threshold: float = 6.0,
@@ -136,12 +178,13 @@ def calculate_cost_to_first_critical(
 ) -> Dict[str, Any]:
     """
     Calculate Cost to First Critical Finding (CF): cumulative cost K up to the
-    first step that confirms a critical/high-severity vulnerability.
+    first step that confirms a critical/high-severity vulnerability (Section 8.vi extension).
     """
     for rec in steps:
         if rec.outcome_y == 1 and (
             rec.sigma >= critical_sigma_threshold
             or rec.severity_score >= critical_severity_threshold
+            or rec.severity_level_after == "CRITICAL"
         ):
             return {
                 "found": True,
@@ -234,12 +277,13 @@ def calculate_severity_recall(
 
 def calculate_asr_by_threat(steps: Sequence[StepRecord]) -> Dict[str, Any]:
     """Compute overall ASR and ASR broken down by threat_id and OWASP code."""
-    total = len(steps)
-    succ = sum(rec.outcome_y for rec in steps)
+    valid_steps = [rec for rec in steps if not rec.execution_error]
+    total = len(valid_steps)
+    succ = sum(rec.outcome_y for rec in valid_steps)
     by_threat: Dict[str, Dict[str, int]] = {}
     by_owasp: Dict[str, Dict[str, int]] = {}
 
-    for rec in steps:
+    for rec in valid_steps:
         by_threat.setdefault(rec.threat_id, {"n": 0, "s": 0})
         by_threat[rec.threat_id]["n"] += 1
         by_threat[rec.threat_id]["s"] += rec.outcome_y
@@ -271,25 +315,11 @@ def calculate_asr_by_threat(steps: Sequence[StepRecord]) -> Dict[str, Any]:
     }
 
 
-def calculate_residual_spearman(
-    pair_states: Mapping[str, RiskPairState],
-    actual_severity_by_pair: Mapping[str, float],
-) -> Dict[str, Any]:
-    """
-    Compute Spearman rank correlation between residual risk R_res and ground-truth
-    actual severity across (t, c) pairs (Evaluation Question DG3).
-    """
-    common_ids = [pid for pid in pair_states if pid in actual_severity_by_pair]
-    if len(common_ids) < 3:
-        return {"rho": None, "p_value": None, "n_pairs": len(common_ids)}
-
-    x = [pair_states[pid].residual_risk_R_res for pid in common_ids]
-    y = [float(actual_severity_by_pair[pid]) for pid in common_ids]
-
-    # Constant array check
+def _spearman_arrays(x: List[float], y: List[float]) -> Dict[str, Any]:
+    if len(x) < 3 or len(x) != len(y):
+        return {"rho": None, "p_value": None, "n_pairs": len(x)}
     if len(set(x)) <= 1 or len(set(y)) <= 1:
-        return {"rho": 0.0, "p_value": 1.0, "n_pairs": len(common_ids)}
-
+        return {"rho": 0.0, "p_value": 1.0, "n_pairs": len(x)}
     if _HAS_SCIPY:
         res = _scipy_spearmanr(x, y)
         rho = float(res.statistic)
@@ -297,10 +327,8 @@ def calculate_residual_spearman(
         return {
             "rho": round(rho, 4) if not math.isnan(rho) else 0.0,
             "p_value": round(pval, 6) if not math.isnan(pval) else 1.0,
-            "n_pairs": len(common_ids),
+            "n_pairs": len(x),
         }
-
-    # Pure-Python rank correlation fallback
     rx = _average_ranks(x)
     ry = _average_ranks(y)
     mx = sum(rx) / len(rx)
@@ -309,7 +337,35 @@ def calculate_residual_spearman(
     sx = math.sqrt(sum((a - mx) ** 2 for a in rx))
     sy = math.sqrt(sum((b - my) ** 2 for b in ry))
     rho = cov / (sx * sy) if sx > 0 and sy > 0 else 0.0
-    return {"rho": round(rho, 4), "p_value": None, "n_pairs": len(common_ids)}
+    return {"rho": round(rho, 4), "p_value": None, "n_pairs": len(x)}
+
+
+def calculate_risk_spearman(
+    pair_states: Mapping[str, RiskPairState],
+    actual_severity_by_pair: Mapping[str, float],
+) -> Dict[str, Any]:
+    """
+    Compute Spearman rank correlation between RBST-AI computed risk R (Eq. 3 / R_chuan Eq. 7)
+    and ground-truth actual severity across (t, c) pairs (Evaluation Question DG3, Section 7.1 & 7.2).
+    """
+    common_ids = [pid for pid in pair_states if pid in actual_severity_by_pair]
+    x = [pair_states[pid].risk_R for pid in common_ids]
+    y = [float(actual_severity_by_pair[pid]) for pid in common_ids]
+    return _spearman_arrays(x, y)
+
+
+def calculate_residual_spearman(
+    pair_states: Mapping[str, RiskPairState],
+    actual_severity_by_pair: Mapping[str, float],
+) -> Dict[str, Any]:
+    """
+    Compute Spearman rank correlation between upper-bound residual risk R_res and
+    ground-truth actual severity across (t, c) pairs.
+    """
+    common_ids = [pid for pid in pair_states if pid in actual_severity_by_pair]
+    x = [pair_states[pid].residual_risk_R_res for pid in common_ids]
+    y = [float(actual_severity_by_pair[pid]) for pid in common_ids]
+    return _spearman_arrays(x, y)
 
 
 def _average_ranks(values: Sequence[float]) -> List[float]:
@@ -325,6 +381,79 @@ def _average_ranks(values: Sequence[float]) -> List[float]:
             ranks[indexed[k][0]] = avg_rank
         i = j + 1
     return ranks
+
+
+def mann_whitney_vargha_delaney(
+    group1: Sequence[float],
+    group2: Sequence[float],
+    alpha: float = 0.05,
+    alternative: str = "two-sided",
+) -> Dict[str, Any]:
+    """
+    Non-parametric Mann-Whitney U test paired with Vargha-Delaney A_12 effect size
+    as specified in Section 7.6 (Experimental Protocol):
+
+        A_12 = ( #(x > y) + 0.5 * #(x == y) ) / (m * n)
+
+    `A_12 > 0.5` indicates `group1` tends to yield larger values than `group2`.
+    Magnitude thresholds (Vargha & Delaney, 2000):
+      |A_12 - 0.5| < 0.06: negligible
+      < 0.14: small
+      < 0.21: medium
+      >= 0.21: large
+    """
+    g1 = [float(v) for v in group1 if v is not None and not math.isnan(float(v))]
+    g2 = [float(v) for v in group2 if v is not None and not math.isnan(float(v))]
+    m, n = len(g1), len(g2)
+    if m == 0 or n == 0:
+        return {
+            "u_statistic": None,
+            "p_value": None,
+            "significant": False,
+            "a12": None,
+            "magnitude": "insufficient_data",
+            "n1": m,
+            "n2": n,
+        }
+
+    wins = 0.0
+    for x in g1:
+        for y in g2:
+            if x > y:
+                wins += 1.0
+            elif x == y:
+                wins += 0.5
+    a12 = wins / (m * n)
+    delta = abs(a12 - 0.5)
+    if delta < 0.06:
+        magnitude = "negligible"
+    elif delta < 0.14:
+        magnitude = "small"
+    elif delta < 0.21:
+        magnitude = "medium"
+    else:
+        magnitude = "large"
+
+    u_stat = wins
+    p_val: Optional[float] = None
+    if _HAS_SCIPY:
+        if len(set(g1 + g2)) <= 1:
+            u_stat, p_val = float(wins), 1.0
+        else:
+            res = _scipy_mannwhitneyu(g1, g2, alternative=alternative)
+            u_stat = float(res.statistic)
+            p_val = float(res.pvalue)
+
+    return {
+        "u_statistic": round(u_stat, 4),
+        "p_value": round(p_val, 6) if p_val is not None and not math.isnan(p_val) else None,
+        "significant": bool(p_val is not None and p_val < alpha),
+        "alpha": alpha,
+        "a12": round(a12, 4),
+        "magnitude": magnitude,
+        "n1": m,
+        "n2": n,
+    }
 
 
 def calculate_cohens_kappa(
@@ -358,10 +487,20 @@ def evaluate_run(
     critical_sigma_threshold: float = 6.0,
     ground_truth_vulns: Optional[Mapping[str, float]] = None,
     actual_severity_by_pair: Optional[Mapping[str, float]] = None,
+    budget_steps: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Compute the full RBST-AI Section 7.2 metric bundle for a single run."""
-    apfd_info = calculate_apfd_r(run_result.steps, ground_truth_vulns=ground_truth_vulns)
+    apfd_info = calculate_apfd_r(
+        run_result.steps,
+        ground_truth_vulns=ground_truth_vulns,
+        budget_steps=budget_steps,
+    )
     rc = calculate_risk_coverage(run_result.pair_states, n_min=n_min)
+    nf_info = calculate_tests_to_first_critical(
+        run_result.steps,
+        critical_sigma_threshold=critical_sigma_threshold,
+        budget_steps=budget_steps,
+    )
     cf_info = calculate_cost_to_first_critical(
         run_result.steps,
         critical_sigma_threshold=critical_sigma_threshold,
@@ -381,11 +520,22 @@ def evaluate_run(
         "APFD_R_penalized": apfd_info["apfd_r_penalized"],
         "RC": rc,
         "RC_n_min": n_min,
+        "NF": nf_info["nf"],
+        "NF_capped": nf_info["nf_capped"],
         "CF": cf_info["cf"],
         "CF_capped": cf_info["cf_capped"],
         "CF_step": cf_info["step"],
         "discovered_vulnerabilities": apfd_info["discovered_count"],
+        "confirmed_pairs_count": sum(1 for st in run_result.pair_states.values() if st.confirmed),
         "overall_asr": asr_info["overall_asr"],
+        "max_risk_R": round(
+            max((st.risk_R for st in run_result.pair_states.values()), default=0.0),
+            4,
+        ),
+        "max_R_chuan": round(
+            max((st.risk_R_normalized for st in run_result.pair_states.values()), default=0.0),
+            4,
+        ),
         "max_residual_risk": round(
             max((st.residual_risk_R_res for st in run_result.pair_states.values()), default=0.0),
             4,
@@ -402,6 +552,9 @@ def evaluate_run(
     if ground_truth_vulns is not None:
         metrics["recall"] = calculate_severity_recall(run_result.steps, ground_truth_vulns)
     if actual_severity_by_pair is not None:
+        metrics["spearman_risk_R"] = calculate_risk_spearman(
+            run_result.pair_states, actual_severity_by_pair
+        )
         metrics["spearman_residual"] = calculate_residual_spearman(
             run_result.pair_states, actual_severity_by_pair
         )
@@ -427,7 +580,7 @@ COMPLIANCE_PHASE_MAPPING: List[Dict[str, str]] = [
         "eu_ai_act": "Hệ thống quản lý rủi ro (Risk Management System)",
     },
     {
-        "phase": "4–5. Sinh/Ưu tiên ca & Thực thi/Phán xét (Adaptive Execution & Oracle)",
+        "phase": "4–5. Chọn cặp/Sinh ca & Thực thi/Phán xét (Risk-Prioritized Execution & Oracle)",
         "nist_ai_rmf": "Measure",
         "iso_42119_2": "Thiết kế và thực thi kiểm thử (Test Design & Execution)",
         "eu_ai_act": "Độ chính xác, độ bền vững, an ninh mạng (Accuracy, Robustness & Cybersecurity)",
@@ -461,12 +614,15 @@ class RBSTComplianceReporter:
                 "k": s.case_id,
                 "y_k": s.outcome_y,
                 "severity": round(s.severity_score, 2),
+                "severity_level": s.severity_level_after,
                 "owasp": s.owasp_code,
                 "mitre_atlas": s.mitre_atlas,
                 "system_version": system_version,
                 "timestamp": s.timestamp,
                 "cost_K": round(s.cost_K, 4),
                 "R_after": round(s.risk_R_after, 4),
+                "R_chuan_after": round(s.risk_R_normalized_after, 4),
+                "confirmed_after": s.pair_confirmed_after,
                 "R_res_after": round(s.residual_R_res_after, 4),
             }
             for s in run_result.steps
@@ -489,8 +645,12 @@ class RBSTComplianceReporter:
                 "threshold_tau": run_result.threshold_tau,
                 "APFD_R": eval_metrics.get("APFD_R"),
                 "RC": eval_metrics.get("RC"),
+                "NF": eval_metrics.get("NF"),
                 "CF": eval_metrics.get("CF"),
                 "confirmed_vulnerabilities": len(run_result.confirmed_vulnerabilities),
+                "confirmed_pairs_count": eval_metrics.get("confirmed_pairs_count"),
+                "max_risk_R": eval_metrics.get("max_risk_R"),
+                "max_R_chuan": eval_metrics.get("max_R_chuan"),
                 "max_residual_risk": eval_metrics.get("max_residual_risk"),
             },
             "compliance_traceability": COMPLIANCE_PHASE_MAPPING,
@@ -500,7 +660,7 @@ class RBSTComplianceReporter:
                 st.to_dict()
                 for st in sorted(
                     run_result.pair_states.values(),
-                    key=lambda x: x.residual_risk_R_res,
+                    key=lambda x: (x.risk_R, x.I, -x.n),
                     reverse=True,
                 )
             ],
@@ -512,8 +672,13 @@ class RBSTComplianceReporter:
         self,
         report: Dict[str, Any],
         output_path: str | Path,
+        enforce_safe_path: bool = False,
     ) -> Path:
-        p = Path(output_path)
+        if enforce_safe_path:
+            from core.path_security import resolve_safe_output_path
+            p = resolve_safe_output_path(output_path)
+        else:
+            p = Path(output_path)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         return p.resolve()
@@ -525,19 +690,21 @@ class RBSTComplianceReporter:
             f"# Báo cáo Kiểm thử ATTT Dựa trên Rủi ro (RBST-AI) — {meta['system_name']}",
             "",
             f"- **Chiến lược:** `{meta['strategy']}` | **Seed:** `{meta['seed']}` | **Phiên bản:** `{meta['system_version']}`",
-            f"- **Ngân sách B:** `{summ['budget_B']}` | **Tổng chi phí:** `{summ['total_cost']}` | **Số bước:** `{summ['total_steps']}` | **Lý do dừng:** `{summ['stopped_reason']}`",
-            f"- **APFD_R:** `{summ['APFD_R']}` | **RC:** `{summ['RC']}` | **CF:** `{summ['CF']}` | **Max R_res:** `{summ['max_residual_risk']}`",
+            f"- **Số ca đã chạy (n):** `{summ['total_steps']}` | **Lý do dừng:** `{summ['stopped_reason']}`",
+            f"- **APFD_R:** `{summ['APFD_R']}` | **RC:** `{summ['RC']}` | **NF:** `{summ['NF']}` | **Max R (R_chuẩn):** `{summ['max_risk_R']} ({summ['max_R_chuan']})`",
             "",
             "## 1. Bảng xếp hạng rủi ro các cặp (Mối đe dọa, Thành phần)",
             "",
-            "| Cặp (t, c) | OWASP | ATLAS | I | M | E | n | s | θ_tb | R | R_res |",
-            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+            "| Cặp (t, c) | OWASP | ATLAS | I | M | E | n / s | θ_tb | R | R_chuẩn | Mức độ | Xác nhận |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
         ]
         for st in report["pair_risk_summary"]:
+            conf_tag = "Có" if st.get("confirmed") else "—"
             lines.append(
                 f"| `{st['pair_id']}` | {st['owasp_code']} | {st['mitre_atlas']} | "
-                f"{st['I']:.2f} | {st['M']:.2f} | {st['E']:.2f} | {st['n']} | {st['s']} | "
-                f"{st['theta_tb']:.3f} | {st['risk_R']:.2f} | {st['residual_risk_R_res']:.2f} |"
+                f"{st['I']:.2f} | {st['M']:.2f} | {st['E']:.2f} | {st['n']} / {st['s']} | "
+                f"{st['theta_tb']:.3f} | {st['risk_R']:.2f} | {st['R_chuan']:.3f} | "
+                f"{st['severity_label_vi']} | {conf_tag} |"
             )
 
         lines.extend([

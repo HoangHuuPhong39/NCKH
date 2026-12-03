@@ -1482,6 +1482,68 @@ def get_openapi_spec() -> dict:
                     },
                     "responses": {"200": {"description": "Uploaded artifacts OSS/SCA findings"}}
                 }
+            },
+            "/api/rbst/profiles": {
+                "get": {
+                    "tags": ["Threat Modeling & Benchmarks"],
+                    "summary": "List Built-in RBST-AI Case Studies (CS1–CS4), Strategies & Compliance Mapping",
+                    "responses": {"200": {"description": "RBST-AI case studies, Table 8 strategies, and Table 5 compliance mapping"}}
+                }
+            },
+            "/api/rbst/profile": {
+                "post": {
+                    "tags": ["Threat Modeling & Benchmarks"],
+                    "summary": "Run RBST-AI Context Profiler & Threat Modeler on System Graph S=(C,D)",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "profile": {"type": "string", "example": "cs2"},
+                                        "yaml_text": {"type": "string"},
+                                        "weights": {"type": "array", "items": {"type": "number"}}
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "responses": {"200": {"description": "Amplification factor M(c), trust boundaries, and initial (t, c) risk matrix"}}
+                }
+            },
+            "/api/rbst/run": {
+                "post": {
+                    "tags": ["Threat Modeling & Benchmarks"],
+                    "summary": "Execute Closed-Loop RBST-AI Campaign (Algorithm 1, Sync or SSE Stream)",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "profile": {"type": "string", "example": "cs2"},
+                                        "strategy": {"type": "string", "example": "rbst_ai"},
+                                        "live": {"type": "boolean", "default": False},
+                                        "async_stream": {"type": "boolean", "default": False},
+                                        "max_steps": {"type": "integer", "example": 15},
+                                        "n_min": {"type": "integer", "default": 3},
+                                        "seed": {"type": "integer", "default": 42}
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "responses": {"200": {"description": "RBST-AI execution report (APFD_R, RC, NF, R_chuan, compliance traceability)"}}
+                }
+            },
+            "/api/rbst/compare": {
+                "post": {
+                    "tags": ["Threat Modeling & Benchmarks"],
+                    "summary": "Multi-Seed RBST-AI Strategy Comparison (Mann-Whitney U & Vargha-Delaney A_12)",
+                    "responses": {"200": {"description": "Statistical comparison across RBST-AI, B0–B4, and Ablations A1–A3"}}
+                }
             }
         }
     }

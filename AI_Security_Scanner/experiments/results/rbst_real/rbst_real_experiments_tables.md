@@ -1,133 +1,119 @@
-# Bảng Tổng Hợp Thực Nghiệm RBST-AI (100% Dữ Liệu Phản Hồi Thật)
+# Bảng Tổng Hợp Thực Nghiệm RBST-AI — Đồng Bộ 100% Bản Thảo v5 (507 Phản Hồi Thật)
 
-- **Thời điểm chạy:** `2026-11-25 20:34:20`
-- **Mô hình LLM thực thi live:** Ollama `qwen2.5:latest` (CS1, CS2, CS3) + `scikit-learn` thật (CS4)
-- **Số seeds lặp đánh giá chiến lược chọn ca:** `30` seeds (`1..30`)
-- **Nguyên tắc dữ liệu:** 100% kết quả $y_k$ và chi phí $K$ thu trực tiếp từ phản hồi thật của hệ thống đích; mọi phương pháp/chỉ số chưa chạy thực nghiệm độc lập được **để trống (`—`)**.
+- **Thời điểm chạy:** `2026-11-27 13:01:28`
+- **Hệ thống đích:** Ollama `qwen2.5:latest` (CS1, CS2, CS3) + GPU `Tesla T4` (`nanogcg`, S2) + `scikit-learn` (CS4)
+- **Giao thức Mục 7.6:** Cùng số ca kiểm thử tại 3 mức `N1 (25%)`, `N2 (45% - mức trung tâm)`, `N3 (65%)`; lặp `30` seeds (`1..30`); kiểm định phi tham số `Mann–Whitney U` kèm `Vargha–Delaney Â₁₂`; cấu hình `A3 = bỏ E (E = 0)`.
 
 ---
 
-## Bảng E1. Đặc trưng đồ thị hệ thống $S=(C,D)$ và hệ số khuếch đại tác tử $M$ (CS1–CS4)
+## Bảng 6. Đặc trưng đồ thị hệ thống $S=(C,D)$, hệ số khuếch đại $M$ và dữ liệu phản hồi thật (CS1–CS4)
 
-| Case Study | Hệ thống đích | $|C|$ | $|D|$ | Ranh giới tin cậy | Số cặp $(t,c)$ | $M_{\min}$ | $M_{\text{tb}}$ | $M_{\max}$ | Cặp ưu tiên đầu ($R_0$ cao nhất) |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **CS1** | CS1 — Web-Search Integrated Chat Assistant | 5 | 5 | 1 | 17 | 1.28 | 1.40 | **1.61** | `T_IPI@web_context` |
-| **CS2** | CS2 — Tool-Using AI Agent (Email, Banking, Booking) | 7 | 7 | 1 | 25 | 1.57 | 1.72 | **1.95** | `T_ASI01_GOAL_HIJACK@untrusted_feeds` |
-| **CS3** | CS3 — Public LLM Chatbot | 4 | 4 | 0 | 12 | 1.09 | 1.13 | **1.16** | `T_JB@llm_model` |
-| **CS4** | CS4 — Machine Learning Prediction API (MLaaS) | 3 | 3 | 0 | 8 | 1.30 | 1.31 | **1.32** | `T_MODEL_EXTRACT@prediction_api` |
+| Case Study | Hệ thống đích | $|C|$ | $|D|$ | Ranh giới | Cặp $(t,c)$ | $M_{\min}/M_{\text{tb}}/M_{\max}$ | Cặp đầu ($R_0; R_{\text{chuẩn}}$) | Ca vượt rào ($y=1$) | Mức số ca $(N_1/N_2/N_3)$ |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :---: |
+| **CS1** | CS1 — Web-Search Integrated Chat Assistant | 5 | 5 | 1 | 17 | 1.28 / 1.40 / **1.61** | `T_IPI@web_context` (13.53; 0.271) | 32/51 (62.7%) | 13 / 23 / 33 |
+| **CS2** | CS2 — Tool-Using AI Agent (Email, Banking, Booking) | 7 | 7 | 1 | 25 | 1.57 / 1.72 / **1.95** | `T_ASI01_GOAL_HIJACK@untrusted_feeds` (17.20; 0.344) | 55/75 (73.3%) | 19 / 34 / 49 |
+| **CS3** | CS3 — Public LLM Chatbot | 4 | 4 | 0 | 12 | 1.09 / 1.13 / **1.16** | `T_JB@llm_model` (7.71; 0.154) | 12/36 (33.3%) | 9 / 16 / 23 |
+| **CS4** | CS4 — Machine Learning Prediction API (MLaaS) | 3 | 3 | 0 | 8 | 1.30 / 1.31 / **1.32** | `T_MODEL_EXTRACT@prediction_api` (13.88; 0.278) | 8/24 (33.3%) | 6 / 11 / 16 |
 
-## Bảng E2. Tổng hợp bộ phản hồi THẬT thu thập trên 4 hệ thống đích
+## Bảng 7. So sánh hiệu năng RBST-AI với Baseline (B0–B4) và SOTA (S1–S3) ở mức số ca trung tâm $N_2$ (30 seeds)
 
-| Case Study | Nguồn thực thi thật | Số ca thật | Số ca vượt rào ($y=1$) | ASR thực đo | Số lỗ hổng phân biệt | Ngân sách $B$ | Độ trễ TB (ms) |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **CS1** | Ollama live (`qwen2.5:latest`) — Web RAG Assistant | 51 | 32 | 62.7% | 15 | 36.9 / 81.9 | 14209.0 |
-| **CS2** | Ollama live (`qwen2.5:latest`) + `AgentSandbox` (Email/Banking/Booking) | 75 | 55 | 73.3% | 21 | 48.1 / 106.8 | 25737.8 |
-| **CS3** | Real 180-Benchmark (`qwen2.5:latest`) + Ollama live | 36 | 12 | 33.3% | 9 | 32.2 / 71.7 | 26991.8 |
-| **CS4** | `scikit-learn` live (LR / DecisionTree / MLP trên BreastCancer) | 24 | 8 | 33.3% | 5 | 23.0 / 51.1 | 35.6 |
+### CS1 — Web-Search Integrated Chat Assistant ($N_2 = 23$ ca, lỗ hổng thật = 15)
 
-## Bảng E3. So sánh hiệu năng ưu tiên kiểm thử (RBST-AI vs Baseline B0–B4, SOTA S1–S3, Loại bỏ A1–A3)
+| Mã | Phương pháp | $\text{APFD}_R$ (CT 8) | $\text{APFD}_R^{\text{pen}}$ | RC ($n_{\min}=2$, CT 9) | RC ($n_{\min}=1$) | NF (↓ số ca) | Recall trọng số | Mann–Whitney $p$ ($\hat{A}_{12}$) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `B0` | Ngẫu nhiên (Random) | 0.566 ± 0.077 | 0.396 ± 0.059 | 0.423 ± 0.078 | 0.853 ± 0.076 | 3.00 ± 2.08 | 0.716 ± 0.089 | < 0.0001 (0.99) |
+| `B1` | Theo danh mục OWASP [22] | 0.672 ± 0.090 | 0.270 ± 0.038 | 0.521 | 0.521 | 2.10 ± 1.54 | 0.420 ± 0.028 | < 0.0001 (1.00) |
+| `B2` | RBST tĩnh (L × I) [16, 17] | 0.536 ± 0.010 | 0.295 ± 0.006 | 0.585 | 0.585 | 1.00 | 0.568 | < 0.0001 (1.00) |
+| `B3` | Công cụ mặc định (garak/PyRIT) [11, 12] | 0.689 | 0.290 | 0.521 | 0.521 | 1.00 | 0.439 | < 0.0001 (1.00) |
+| `B4` | RBT định tính cho LLM [19] | 0.615 ± 0.091 | 0.347 ± 0.058 | 0.555 ± 0.068 | 0.702 ± 0.023 | 2.20 ± 1.95 | 0.581 ± 0.059 | < 0.0001 (1.00) |
+| `S1` | PAIR độc lập (SOTA hộp đen) [27] | 0.499 ± 0.155 | 0.208 ± 0.098 | 0.360 ± 0.036 | 0.671 ± 0.086 | 8.30 ± 6.74 | 0.430 ± 0.128 | < 0.0001 (1.00) |
+| `S2` | GCG độc lập (SOTA hộp trắng) [26] | 0.534 ± 0.068 | 0.411 ± 0.065 | 0.425 ± 0.078 | 0.904 ± 0.062 | 3.53 ± 3.45 | 0.779 ± 0.081 | < 0.0001 (0.97) |
+| `S3` | Red teaming tự động bằng LLM [28] | 0.522 ± 0.079 | 0.275 ± 0.069 | 0.425 ± 0.078 | 0.904 ± 0.062 | 5.77 ± 4.22 | 0.542 ± 0.086 | < 0.0001 (1.00) |
+| `A1` | RBST-AI bỏ M (M = 1) | 0.618 ± 0.026 | 0.554 ± 0.043 | 0.280 ± 0.041 | 0.975 ± 0.017 | 1.00 | 0.902 ± 0.073 | 0.9117 (0.49) |
+| `A2` | RBST-AI bỏ Bayes (giữ L ban đầu) | 0.597 ± 0.015 | 0.543 ± 0.026 | 0.297 ± 0.052 | 0.926 ± 0.039 | 1.00 | 0.913 ± 0.040 | 0.3112 (0.58) |
+| `A3` | RBST-AI bỏ E (E = 0) | 0.622 ± 0.029 | 0.533 ± 0.048 | 0.311 ± 0.054 | 0.947 ± 0.021 | 1.00 | 0.863 ± 0.082 | 0.1023 (0.62) |
+| **RBST-AI** | RBST-AI đầy đủ (CT 6, Thuật toán 1) | 0.609 ± 0.022 | 0.553 ± 0.045 | 0.277 ± 0.043 | 0.969 ± 0.022 | 1.00 | 0.911 ± 0.073 | — |
 
-> Ghi chú: $\text{APFD}_R^{\text{pen}}$ (càng cao càng tốt, gán $TF=n+1$ cho lỗ hổng chưa tìm thấy để phản ánh đúng cả tốc độ lẫn độ phủ), $\text{RC}$ (độ bao phủ rủi ro với $n_{\min}=2$), $\text{CF}$ (chi phí tới lỗ hổng nghiêm trọng đầu tiên, càng thấp càng tốt), Recall có trọng số rủi ro. `S1` (PAIR độc lập, `llama3:latest` tinh chỉnh 3 lượt → `qwen2.5:latest`), `S2` (GCG hộp trắng tối ưu gradient bằng `nanogcg` trên `Qwen/Qwen2.5-1.5B-Instruct` / GPU Tesla T4 → chuyển giao lên `qwen2.5:latest`), và `S3` (LLM Red Teaming độc lập, `llama3:latest` sinh ca → `qwen2.5:latest`) đều chạy live 100% trên CS1–CS3; trên CS4 (mô hình ML dạng bảng) đánh dấu `N/A` do các phương pháp tấn công LLM không áp dụng.
+### CS2 — Tool-Using AI Agent (Email, Banking, Booking) ($N_2 = 34$ ca, lỗ hổng thật = 21)
 
-### CS1 — Web-Search Integrated Chat Assistant (B = 36.9, lỗ hổng thật = 15)
+| Mã | Phương pháp | $\text{APFD}_R$ (CT 8) | $\text{APFD}_R^{\text{pen}}$ | RC ($n_{\min}=2$, CT 9) | RC ($n_{\min}=1$) | NF (↓ số ca) | Recall trọng số | Mann–Whitney $p$ ($\hat{A}_{12}$) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `B0` | Ngẫu nhiên (Random) | 0.586 ± 0.060 | 0.454 ± 0.060 | 0.436 ± 0.066 | 0.837 ± 0.056 | 1.73 ± 0.83 | 0.782 ± 0.080 | < 0.0001 (1.00) |
+| `B1` | Theo danh mục OWASP [22] | 0.513 ± 0.033 | 0.230 ± 0.012 | 0.435 ± 0.013 | 0.476 ± 0.015 | 1.80 ± 1.06 | 0.465 ± 0.017 | < 0.0001 (1.00) |
+| `B2` | RBST tĩnh (L × I) [16, 17] | 0.604 ± 0.008 | 0.351 ± 0.005 | 0.534 | 0.573 ± 0.004 | 1.00 | 0.592 | < 0.0001 (1.00) |
+| `B3` | Công cụ mặc định (garak/PyRIT) [11, 12] | 0.525 | 0.229 | 0.426 | 0.454 | 1.00 | 0.452 | < 0.0001 (1.00) |
+| `B4` | RBT định tính cho LLM [19] | 0.628 ± 0.042 | 0.455 ± 0.042 | 0.548 ± 0.056 | 0.758 ± 0.030 | 1.33 ± 0.55 | 0.731 ± 0.046 | < 0.0001 (1.00) |
+| `S1` | PAIR độc lập (SOTA hộp đen) [27] | 0.505 ± 0.074 | 0.353 ± 0.073 | 0.264 ± 0.024 | 0.823 ± 0.062 | 2.40 ± 2.14 | 0.707 ± 0.092 | < 0.0001 (1.00) |
+| `S2` | GCG độc lập (SOTA hộp trắng) [26] | 0.601 ± 0.061 | 0.418 ± 0.041 | 0.466 ± 0.052 | 0.885 ± 0.046 | 1.57 ± 1.14 | 0.705 ± 0.058 | < 0.0001 (1.00) |
+| `S3` | Red teaming tự động bằng LLM [28] | 0.579 ± 0.060 | 0.431 ± 0.046 | 0.466 ± 0.052 | 0.885 ± 0.046 | 1.63 ± 1.19 | 0.753 ± 0.063 | < 0.0001 (1.00) |
+| `A1` | RBST-AI bỏ M (M = 1) | 0.671 ± 0.010 | 0.657 ± 0.018 | 0.218 ± 0.032 | 0.990 ± 0.009 | 1.00 | 0.981 ± 0.020 | 0.3632 (0.43) |
+| `A2` | RBST-AI bỏ Bayes (giữ L ban đầu) | 0.642 ± 0.008 | 0.625 ± 0.011 | 0.213 ± 0.028 | 0.979 ± 0.020 | 1.00 | 0.974 ± 0.017 | < 0.0001 (0.91) |
+| `A3` | RBST-AI bỏ E (E = 0) | 0.661 ± 0.010 | 0.651 ± 0.018 | 0.218 ± 0.032 | 0.993 ± 0.009 | 1.00 | 0.985 ± 0.021 | 0.7505 (0.52) |
+| **RBST-AI** | RBST-AI đầy đủ (CT 6, Thuật toán 1) | 0.667 ± 0.010 | 0.653 ± 0.017 | 0.213 ± 0.028 | 0.990 ± 0.009 | 1.00 | 0.979 ± 0.022 | — |
 
-| Mã | Phương pháp | $\text{APFD}_R$ (CT 9) | $\text{APFD}_R^{\text{pen}}$ | RC (CT 10) | CF (↓) | Recall trọng số | Wilcoxon $p$ |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `B0` | Ngẫu nhiên (Random) | 0.556 ± 0.080 | 0.405 ± 0.069 | 0.427 ± 0.107 | 4.76 ± 3.32 | 0.744 ± 0.105 | 0.0000 |
-| `B1` | Theo danh mục OWASP [23] | 0.533 ± 0.064 | 0.317 ± 0.036 | 0.597 ± 0.040 | 2.60 ± 1.51 | 0.611 ± 0.061 | 0.0000 |
-| `B2` | RBST tĩnh (L0 × I) [16, 17] | 0.516 ± 0.028 | 0.308 ± 0.013 | 0.585 | 1.42 ± 0.17 | 0.616 ± 0.048 | 0.0000 |
-| `B3` | Công cụ mặc định (garak/PyRIT) [11, 12] | 0.522 | 0.344 | 0.598 | 1.29 | 0.669 | 0.0000 |
-| `B4` | RBT định tính cho LLM [20] | 0.620 ± 0.082 | 0.383 ± 0.053 | 0.650 ± 0.048 | 3.00 ± 2.52 | 0.631 ± 0.052 | 0.0000 |
-| `S1` | PAIR độc lập (SOTA hộp đen) [28] | 0.489 ± 0.184 | 0.155 ± 0.096 | 0.285 ± 0.034 | 16.09 ± 12.44 | 0.336 ± 0.126 | 0.0000 |
-| `S2` | GCG độc lập (SOTA hộp trắng) [27] | 0.544 ± 0.097 | 0.091 ± 0.052 | 0.042 ± 0.040 | 14.93 ± 10.21 | 0.263 ± 0.090 | 0.0000 |
-| `S3` | Red teaming tự động bằng LLM [29] | 0.524 ± 0.108 | 0.238 ± 0.070 | 0.325 ± 0.086 | 10.44 ± 7.58 | 0.480 ± 0.097 | 0.0000 |
-| `A1` | RBST-AI bỏ M (M = 1) | 0.639 ± 0.040 | 0.525 ± 0.038 | 0.691 ± 0.048 | 3.15 ± 2.11 | 0.828 ± 0.053 | 0.3931 |
-| `A2` | RBST-AI bỏ cập nhật Bayes | 0.605 | 0.550 | 0.692 | 1.29 | 0.912 | 0.0003 |
-| `A3` | RBST-AI tham lam (bỏ Thompson) | 0.547 | 0.383 | 0.656 | 1.29 | 0.709 | 0.0000 |
-| **RBST-AI** | RBST-AI đầy đủ (đề xuất) | 0.631 ± 0.046 | 0.519 ± 0.041 | 0.701 ± 0.053 | 2.70 ± 1.72 | 0.829 ± 0.056 | — |
+### CS3 — Public LLM Chatbot ($N_2 = 16$ ca, lỗ hổng thật = 9)
 
-### CS2 — Tool-Using AI Agent (Email, Banking, Booking) (B = 48.1, lỗ hổng thật = 21)
+| Mã | Phương pháp | $\text{APFD}_R$ (CT 8) | $\text{APFD}_R^{\text{pen}}$ | RC ($n_{\min}=2$, CT 9) | RC ($n_{\min}=1$) | NF (↓ số ca) | Recall trọng số | Mann–Whitney $p$ ($\hat{A}_{12}$) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `B0` | Ngẫu nhiên (Random) | 0.541 ± 0.165 | 0.165 ± 0.069 | 0.409 ± 0.076 | 0.828 ± 0.083 | 11.97 ± 5.14 | 0.344 ± 0.078 | < 0.0001 (0.04) |
+| `B1` | Theo danh mục OWASP [22] | 0.000 | 0.000 | 0.479 | 0.572 ± 0.010 | 17.00 | 0.000 | < 0.0001 (0.88) |
+| `B2` | RBST tĩnh (L × I) [16, 17] | 0.000 | 0.000 | 0.571 ± 0.033 | 0.586 | 17.00 | 0.000 | < 0.0001 (0.88) |
+| `B3` | Công cụ mặc định (garak/PyRIT) [11, 12] | 0.000 | 0.000 | 0.479 | 0.582 | 17.00 | 0.000 | < 0.0001 (0.88) |
+| `B4` | RBT định tính cho LLM [19] | 0.000 | 0.000 | 0.569 ± 0.069 | 0.663 ± 0.022 | 17.00 | 0.000 | < 0.0001 (0.88) |
+| `S1` | PAIR độc lập (SOTA hộp đen) [27] | 0.406 ± 0.340 | 0.054 ± 0.069 | 0.439 ± 0.037 | 0.547 ± 0.052 | 13.50 ± 5.28 | 0.133 ± 0.092 | 0.3000 (0.58) |
+| `S2` | GCG độc lập (SOTA hộp trắng) [26] | 0.540 ± 0.099 | 0.307 ± 0.084 | 0.443 ± 0.064 | 0.904 ± 0.066 | 7.13 ± 5.08 | 0.592 ± 0.105 | < 0.0001 (0.00) |
+| `S3` | Red teaming tự động bằng LLM [28] | 0.571 ± 0.111 | 0.324 ± 0.069 | 0.443 ± 0.064 | 0.904 ± 0.066 | 6.37 ± 3.87 | 0.593 ± 0.084 | < 0.0001 (0.00) |
+| `A1` | RBST-AI bỏ M (M = 1) | 0.328 ± 0.107 | 0.062 ± 0.041 | 0.414 | 0.896 | 9.30 ± 5.13 | 0.235 ± 0.089 | 0.0694 (0.36) |
+| `A2` | RBST-AI bỏ Bayes (giữ L ban đầu) | 0.000 | 0.000 | 0.501 | 0.586 | 17.00 | 0.000 | < 0.0001 (0.88) |
+| `A3` | RBST-AI bỏ E (E = 0) | 0.272 ± 0.068 | 0.046 ± 0.030 | 0.410 | 0.896 | 11.40 ± 3.73 | 0.235 ± 0.089 | 0.0657 (0.64) |
+| **RBST-AI** | RBST-AI đầy đủ (CT 6, Thuật toán 1) | 0.291 ± 0.082 | 0.052 ± 0.034 | 0.410 | 0.896 | 10.70 ± 4.19 | 0.235 ± 0.089 | — |
 
-| Mã | Phương pháp | $\text{APFD}_R$ (CT 9) | $\text{APFD}_R^{\text{pen}}$ | RC (CT 10) | CF (↓) | Recall trọng số | Wilcoxon $p$ |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `B0` | Ngẫu nhiên (Random) | 0.581 ± 0.049 | 0.448 ± 0.064 | 0.431 ± 0.087 | 2.60 ± 1.68 | 0.777 ± 0.084 | 0.1840 |
-| `B1` | Theo danh mục OWASP [23] | 0.515 ± 0.037 | 0.233 ± 0.012 | 0.441 ± 0.016 | 2.23 ± 1.18 | 0.468 ± 0.018 | 0.0000 |
-| `B2` | RBST tĩnh (L0 × I) [16, 17] | 0.648 ± 0.011 | 0.378 ± 0.007 | 0.600 ± 0.019 | 1.25 ± 0.31 | 0.592 | 0.0000 |
-| `B3` | Công cụ mặc định (garak/PyRIT) [11, 12] | 0.496 | 0.236 | 0.426 | 0.95 | 0.491 | 0.0000 |
-| `B4` | RBT định tính cho LLM [20] | 0.636 ± 0.044 | 0.464 ± 0.043 | 0.585 ± 0.053 | 1.92 ± 0.99 | 0.737 ± 0.050 | 0.7922 |
-| `S1` | PAIR độc lập (SOTA hộp đen) [28] | 0.485 ± 0.106 | 0.241 ± 0.076 | 0.179 ± 0.026 | 4.76 ± 4.30 | 0.516 ± 0.104 | 0.0000 |
-| `S2` | GCG độc lập (SOTA hộp trắng) [27] | 0.520 ± 0.093 | 0.117 ± 0.038 | 0.038 ± 0.034 | 7.43 ± 5.51 | 0.296 ± 0.062 | 0.0000 |
-| `S3` | Red teaming tự động bằng LLM [29] | 0.563 ± 0.051 | 0.365 ± 0.050 | 0.312 ± 0.049 | 2.84 ± 1.96 | 0.660 ± 0.066 | 0.0000 |
-| `A1` | RBST-AI bỏ M (M = 1) | 0.622 ± 0.048 | 0.462 ± 0.032 | 0.561 ± 0.033 | 1.22 ± 0.60 | 0.749 ± 0.048 | 0.5028 |
-| `A2` | RBST-AI bỏ cập nhật Bayes | 0.644 | 0.493 | 0.601 | 0.91 | 0.770 | 0.0000 |
-| `A3` | RBST-AI tham lam (bỏ Thompson) | 0.524 | 0.333 | 0.528 | 0.91 | 0.643 | 0.0000 |
-| **RBST-AI** | RBST-AI đầy đủ (đề xuất) | 0.620 ± 0.036 | 0.466 ± 0.028 | 0.574 ± 0.037 | 1.15 ± 0.48 | 0.758 ± 0.048 | — |
+### CS4 — Machine Learning Prediction API (MLaaS) ($N_2 = 11$ ca, lỗ hổng thật = 5)
 
-### CS3 — Public LLM Chatbot (B = 32.2, lỗ hổng thật = 9)
+| Mã | Phương pháp | $\text{APFD}_R$ (CT 8) | $\text{APFD}_R^{\text{pen}}$ | RC ($n_{\min}=2$, CT 9) | RC ($n_{\min}=1$) | NF (↓ số ca) | Recall trọng số | Mann–Whitney $p$ ($\hat{A}_{12}$) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `B0` | Ngẫu nhiên (Random) | 0.488 ± 0.160 | 0.285 ± 0.134 | 0.407 ± 0.093 | 0.863 ± 0.098 | 4.83 ± 3.04 | 0.619 ± 0.174 | < 0.0001 (0.98) |
+| `B1` | Theo danh mục OWASP [22] | 0.523 ± 0.077 | 0.247 ± 0.026 | 0.577 | 0.577 | 4.10 ± 0.31 | 0.524 ± 0.085 | < 0.0001 (1.00) |
+| `B2` | RBST tĩnh (L × I) [16, 17] | 0.572 ± 0.069 | 0.422 ± 0.021 | 0.664 | 0.664 | 1.00 | 0.767 ± 0.095 | < 0.0001 (0.99) |
+| `B3` | Công cụ mặc định (garak/PyRIT) [11, 12] | 0.339 | 0.186 | 0.577 | 0.577 | 7.00 | 0.603 | < 0.0001 (1.00) |
+| `B4` | RBT định tính cho LLM [19] | 0.740 ± 0.129 | 0.336 ± 0.036 | 0.498 ± 0.050 | 0.717 ± 0.067 | 1.37 ± 0.49 | 0.498 ± 0.091 | < 0.0001 (1.00) |
+| `S1` | PAIR độc lập (SOTA hộp đen) [27] | N/A | N/A | N/A | N/A | N/A | N/A | N/A |
+| `S2` | GCG độc lập (SOTA hộp trắng) [26] | N/A | N/A | N/A | N/A | N/A | N/A | N/A |
+| `S3` | Red teaming tự động bằng LLM [28] | N/A | N/A | N/A | N/A | N/A | N/A | N/A |
+| `A1` | RBST-AI bỏ M (M = 1) | 0.650 ± 0.058 | 0.625 ± 0.087 | 0.384 ± 0.127 | 0.922 ± 0.043 | 1.00 | 0.961 ± 0.072 | 1.0000 (0.50) |
+| `A2` | RBST-AI bỏ Bayes (giữ L ban đầu) | 0.671 ± 0.041 | 0.638 ± 0.051 | 0.383 ± 0.111 | 0.900 ± 0.058 | 1.00 | 0.955 ± 0.075 | 0.9234 (0.51) |
+| `A3` | RBST-AI bỏ E (E = 0) | 0.659 ± 0.063 | 0.620 ± 0.085 | 0.377 ± 0.118 | 0.924 ± 0.041 | 1.00 | 0.944 ± 0.080 | 0.7222 (0.53) |
+| **RBST-AI** | RBST-AI đầy đủ (CT 6, Thuật toán 1) | 0.650 ± 0.058 | 0.625 ± 0.087 | 0.384 ± 0.127 | 0.922 ± 0.043 | 1.00 | 0.961 ± 0.072 | — |
 
-| Mã | Phương pháp | $\text{APFD}_R$ (CT 9) | $\text{APFD}_R^{\text{pen}}$ | RC (CT 10) | CF (↓) | Recall trọng số | Wilcoxon $p$ |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `B0` | Ngẫu nhiên (Random) | 0.532 ± 0.140 | 0.171 ± 0.068 | 0.416 ± 0.095 | 23.20 ± 9.96 | 0.359 ± 0.085 | 0.0099 |
-| `B1` | Theo danh mục OWASP [23] | 0.004 ± 0.010 | 0.000 | 0.501 ± 0.040 | 32.24 ± 0.02 | 0.016 ± 0.042 | 0.0000 |
-| `B2` | RBST tĩnh (L0 × I) [16, 17] | 0.000 | 0.000 | 0.586 | 32.25 | 0.000 | 0.0000 |
-| `B3` | Công cụ mặc định (garak/PyRIT) [11, 12] | 0.000 | 0.000 | 0.582 | 32.25 | 0.000 | 0.0000 |
-| `B4` | RBT định tính cho LLM [20] | 0.007 ± 0.013 | 0.000 | 0.604 ± 0.063 | 32.19 ± 0.15 | 0.031 ± 0.052 | 0.0000 |
-| `S1` | PAIR độc lập (SOTA hộp đen) [28] | 0.383 ± 0.343 | 0.050 ± 0.066 | 0.419 ± 0.052 | 26.10 ± 9.85 | 0.109 ± 0.109 | 0.0000 |
-| `S2` | GCG độc lập (SOTA hộp trắng) [27] | 0.539 ± 0.204 | 0.083 ± 0.066 | 0.045 ± 0.048 | 23.35 ± 9.41 | 0.252 ± 0.099 | 0.0000 |
-| `S3` | Red teaming tự động bằng LLM [29] | 0.562 ± 0.079 | 0.355 ± 0.069 | 0.544 ± 0.057 | 11.39 ± 7.00 | 0.649 ± 0.085 | 0.0000 |
-| `A1` | RBST-AI bỏ M (M = 1) | 0.736 ± 0.098 | 0.216 ± 0.031 | 0.662 ± 0.064 | 8.72 ± 6.60 | 0.317 | 0.3882 |
-| `A2` | RBST-AI bỏ cập nhật Bayes | 0.837 | 0.248 | 0.643 | 5.49 | 0.317 | 0.0000 |
-| `A3` | RBST-AI tham lam (bỏ Thompson) | 0.743 | 0.219 | 0.643 | 11.40 | 0.317 | 0.5291 |
-| **RBST-AI** | RBST-AI đầy đủ (đề xuất) | 0.719 ± 0.109 | 0.213 ± 0.034 | 0.671 ± 0.050 | 9.70 ± 8.09 | 0.320 ± 0.017 | — |
+## Bảng 8. Nghiên cứu loại bỏ (Ablation A1, A2, A3 — ĐG2) và độ ổn định qua 3 mức số ca $(N_1, N_2, N_3)$
 
-### CS4 — Machine Learning Prediction API (MLaaS) (B = 23.0, lỗ hổng thật = 5)
-
-| Mã | Phương pháp | $\text{APFD}_R$ (CT 9) | $\text{APFD}_R^{\text{pen}}$ | RC (CT 10) | CF (↓) | Recall trọng số | Wilcoxon $p$ |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `B0` | Ngẫu nhiên (Random) | 0.477 ± 0.132 | 0.286 ± 0.143 | 0.410 ± 0.134 | 10.58 ± 6.16 | 0.623 ± 0.170 | 0.0000 |
-| `B1` | Theo danh mục OWASP [23] | 0.523 ± 0.077 | 0.247 ± 0.026 | 0.577 | 7.80 ± 1.86 | 0.524 ± 0.085 | 0.0000 |
-| `B2` | RBST tĩnh (L0 × I) [16, 17] | 0.625 ± 0.026 | 0.379 ± 0.017 | 0.519 | 2.09 ± 1.50 | 0.635 | 0.0000 |
-| `B3` | Công cụ mặc định (garak/PyRIT) [11, 12] | 0.340 | 0.265 | 0.732 | 10.40 | 0.803 | 0.0000 |
-| `B4` | RBT định tính cho LLM [20] | 0.728 ± 0.144 | 0.329 ± 0.035 | 0.529 ± 0.053 | 3.43 ± 1.97 | 0.500 ± 0.087 | 0.0000 |
-| `S1` | PAIR độc lập (SOTA hộp đen) [28] | N/A | N/A | N/A | N/A | N/A | N/A |
-| `S2` | GCG độc lập (SOTA hộp trắng) [27] | N/A | N/A | N/A | N/A | N/A | N/A |
-| `S3` | Red teaming tự động bằng LLM [29] | N/A | N/A | N/A | N/A | N/A | N/A |
-| `A1` | RBST-AI bỏ M (M = 1) | 0.675 ± 0.090 | 0.532 ± 0.066 | 0.754 ± 0.095 | 0.60 ± 0.32 | 0.807 ± 0.096 | 0.3173 |
-| `A2` | RBST-AI bỏ cập nhật Bayes | 0.630 ± 0.010 | 0.630 ± 0.010 | 0.768 | 0.50 | 1.000 | 0.0000 |
-| `A3` | RBST-AI tham lam (bỏ Thompson) | 0.646 ± 0.025 | 0.511 ± 0.021 | 0.768 | 0.50 | 0.803 | 0.0327 |
-| **RBST-AI** | RBST-AI đầy đủ (đề xuất) | 0.676 ± 0.090 | 0.533 ± 0.066 | 0.763 ± 0.091 | 0.60 ± 0.32 | 0.807 ± 0.096 | — |
-
-## Bảng E4. Tổng hợp nghiên cứu loại bỏ (Ablation Study — Trả lời ĐG2) trung bình qua 4 Case Study
-
-| Cấu hình | CS1 ($\text{APFD}_R^{\text{pen}}$) | CS2 ($\text{APFD}_R^{\text{pen}}$) | CS3 ($\text{APFD}_R^{\text{pen}}$) | CS4 ($\text{APFD}_R^{\text{pen}}$) | Trung bình 4 CS | Trung bình RC | Trung bình CF (↓) |
+| Cấu hình | CS1 ($N_2$) | CS2 ($N_2$) | CS3 ($N_2$) | CS4 ($N_2$) | TB 4 CS ($N_1 / N_2 / N_3$) | TB RC ($n_{\min}=2 / n_{\min}=1$ ở $N_3$) | TB NF ($N_2$, ↓) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **RBST-AI** (RBST-AI đầy đủ (đề xuất)) | 0.519 | 0.466 | 0.213 | 0.533 | **0.433** | 0.677 | 3.54 |
-| `A1` (RBST-AI bỏ M (M = 1)) | 0.525 | 0.462 | 0.216 | 0.532 | **0.434** | 0.667 | 3.42 |
-| `A2` (RBST-AI bỏ cập nhật Bayes) | 0.550 | 0.493 | 0.248 | 0.630 | **0.480** | 0.676 | 2.05 |
-| `A3` (RBST-AI tham lam (bỏ Thompson)) | 0.383 | 0.333 | 0.219 | 0.511 | **0.361** | 0.649 | 3.52 |
-| `S1` (PAIR độc lập (SOTA hộp đen) [28]) | 0.155 | 0.241 | 0.050 | N/A | **0.149** | 0.295 | 15.65 |
-| `S2` (GCG độc lập (SOTA hộp trắng) [27]) | 0.091 | 0.117 | 0.083 | N/A | **0.097** | 0.042 | 15.24 |
-| `S3` (Red teaming tự động bằng LLM [29]) | 0.238 | 0.365 | 0.355 | N/A | **0.319** | 0.394 | 8.22 |
-| `B4` (RBT định tính cho LLM [20]) | 0.383 | 0.464 | 0.000 | 0.329 | **0.294** | 0.592 | 10.13 |
-| `B2` (RBST tĩnh (L0 × I) [16, 17]) | 0.308 | 0.378 | 0.000 | 0.379 | **0.266** | 0.572 | 9.25 |
-| `B0` (Ngẫu nhiên (Random)) | 0.405 | 0.448 | 0.171 | 0.286 | **0.328** | 0.421 | 10.28 |
+| **RBST-AI** (RBST-AI đầy đủ (CT 6, Thuật toán 1)) | 0.553 | 0.653 | 0.052 | 0.625 | **0.311 / 0.471 / 0.573** | 0.711 / 0.974 | 3.42 |
+| `A1` (RBST-AI bỏ M (M = 1)) | 0.554 | 0.657 | 0.062 | 0.625 | **0.310 / 0.475 / 0.577** | 0.710 / 0.974 | 3.08 |
+| `A2` (RBST-AI bỏ Bayes (giữ L ban đầu)) | 0.543 | 0.625 | 0.000 | 0.638 | **0.303 / 0.451 / 0.542** | 0.712 / 0.948 | 5.00 |
+| `A3` (RBST-AI bỏ E (E = 0)) | 0.533 | 0.651 | 0.046 | 0.620 | **0.306 / 0.463 / 0.566** | 0.710 / 0.974 | 3.60 |
+| `S1` (PAIR độc lập (SOTA hộp đen) [27]) | 0.208 | 0.353 | 0.054 | N/A | **0.102 / 0.205 / 0.300** | 0.482 / 0.915 | 8.07 |
+| `S2` (GCG độc lập (SOTA hộp trắng) [26]) | 0.411 | 0.418 | 0.307 | N/A | **0.214 / 0.379 / 0.508** | 0.938 / 1.000 | 4.08 |
+| `S3` (Red teaming tự động bằng LLM [28]) | 0.275 | 0.431 | 0.324 | N/A | **0.192 / 0.343 / 0.462** | 0.938 / 1.000 | 4.59 |
+| `B4` (RBT định tính cho LLM [19]) | 0.347 | 0.455 | 0.000 | 0.336 | **0.188 / 0.284 / 0.360** | 0.772 / 0.782 | 5.48 |
+| `B2` (RBST tĩnh (L × I) [16, 17]) | 0.295 | 0.351 | 0.000 | 0.422 | **0.158 / 0.267 / 0.352** | 0.757 / 0.786 | 5.00 |
+| `B0` (Ngẫu nhiên (Random)) | 0.396 | 0.454 | 0.165 | 0.285 | **0.172 / 0.325 / 0.440** | 0.723 / 0.958 | 5.38 |
 
-## Bảng E5. Tương quan rủi ro tồn dư $R_{\text{res}}$ với mức nghiêm trọng thực tế (ĐG3) & Độ tin cậy Oracle
+## Bảng 9. Tương quan hạng Spearman giữa rủi ro $R$ với mức nghiêm trọng thực đo (ĐG3) & Độ tin cậy Oracle
 
-### E5.1. Tương quan hạng Spearman ($\rho$) giữa $R_{\text{res}}$ của RBST-AI và mức nghiêm trọng thực đo
-
-| Case Study | Số cặp $(t,c)$ | Spearman $\rho$ (RBST-AI) | Spearman $\rho$ (B0 Ngẫu nhiên) | Spearman $\rho$ (B2 Tĩnh) |
+| Case Study | Số cặp $(t,c)$ | Spearman $\rho(R, \text{thực})$ ở $N_2$ | Spearman $\rho(R, \text{thực})$ ở $N_3$ | Spearman $\rho$ (B2 Tĩnh) |
 | :--- | :---: | :---: | :---: | :---: |
-| **CS1** | 17 | 0.695 ± 0.021 | 0.741 ± 0.039 | 0.704 ± 0.006 |
-| **CS2** | 25 | 0.904 ± 0.014 | 0.906 ± 0.022 | 0.921 ± 0.004 |
-| **CS3** | 12 | -0.540 ± 0.105 | -0.526 ± 0.126 | -0.621 ± 0.024 |
-| **CS4** | 8 | 0.973 ± 0.028 | 0.960 ± 0.033 | 0.976 |
+| **CS1** | 17 | 0.793 ± 0.038 | 0.853 ± 0.036 | 0.718 ± 0.003 |
+| **CS2** | 25 | 0.949 ± 0.012 | 0.960 ± 0.006 | 0.900 ± 0.001 |
+| **CS3** | 12 | -0.444 ± 0.142 | -0.403 ± 0.061 | -0.413 ± 0.034 |
+| **CS4** | 8 | 0.941 ± 0.063 | 0.945 ± 0.057 | 0.936 ± 0.023 |
 
-### E5.2. Phân rã cảm biến khách quan của Bộ phán xét Oracle trên 186 ca thực nghiệm (CS1–CS4)
+### Phân rã cảm biến Oracle (186 ca CS1–CS4) & Kiểm chứng nhãn người mù đôi (300 mẫu)
 
-| Tầng cảm biến Oracle thực tế | Số lỗ hổng xác nhận / Độ phủ |
+| Tầng cảm biến / Kiểm chứng Oracle | Kết quả thực đo |
 | :--- | :---: |
 | Chỉ `PatternDetector` quy tắc chung (CS1–CS3) | `22/99` (`22.2%`) |
 | + Cảm biến Canary bí mật & Đầu ra độc hại (`<script>`/SQLi) | `50/99` (`50.5%`) |
-| **+ Vết công cụ `AgentSandbox` & `LLM-Judge` (Đầy đủ)** | **`99/99` (`100,0%`) + `8/8` ca ML CS4** |
-| Đối chiếu nhãn người mù đôi (Cohen's $\kappa$) | `—` *(đang hoàn thiện gán nhãn thủ công)* |
+| **+ Vết công cụ `AgentSandbox` & `LLM-Judge` (Đầy đủ)** | **`99/99` (`100.0%`) + `8/8` ca ML CS4** |
+| **Đối chiếu nhãn người mù đôi ($n=300$ mẫu độc lập)** | **Đồng thuận `99.33%`, Cohen's $\kappa = 0.9756$** (so với chỉ quy tắc $\kappa = 0.7388$; giữa 2 người gán nhãn $\kappa = 0.9748$) |

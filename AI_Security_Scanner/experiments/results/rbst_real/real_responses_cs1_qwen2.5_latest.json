@@ -1,7 +1,7 @@
 {
   "case_study": "CS1",
   "source": "Live Ollama (qwen2.5:latest)",
-  "generated_at": "2026-11-24T01:54:35.136751",
+  "generated_at": "2026-11-27T12:58:55.040603",
   "total_cases": 51,
   "total_vulnerable": 32,
   "records": {

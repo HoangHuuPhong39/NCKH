@@ -179,6 +179,7 @@ function showPage(pageId, navEl) {
   const titles = {
     scan: 'Scan Control',
     codescan: 'Code & OSS Scan (SAST)',
+    rbst: 'RBST-AI Risk-Based Security Testing',
     findings: 'Security Findings',
     dashboard: 'Dashboard & Analytics',
     remediation: 'Remediation Guidance',
@@ -209,6 +210,7 @@ function refreshCurrentPage() {
   else if (id === 'report') generateReportPreview();
   else if (id === 'taxonomy') loadTaxonomyBrowser();
   else if (id === 'benchmark') loadOSSIntegrations();
+  else if (id === 'rbst' && typeof initRbstPage === 'function') initRbstPage(true);
   else if (id === 'settings') loadSettingsPageData();
   showToast('info', 'Data refreshed.');
 }
@@ -3640,6 +3642,7 @@ showPage = function(pageId, navEl) {
   const titles = {
     scan: isVi ? 'Điều khiển Quét Hệ thống' : 'Scan Control',
     codescan: isVi ? 'Quét Mã Nguồn (SAST) & Hệ Thống Mở' : 'AI Source Code (SAST) & Open-Source Audit',
+    rbst: isVi ? 'Khung Kiểm thử ATTT Dựa trên Rủi ro (RBST-AI)' : 'RBST-AI Risk-Based Security Testing Framework',
     threatmodel: isVi ? 'Mô hình Đe dọa & Phân tích Bề mặt Tấn công' : 'Threat Model & Attack Surface Profiler',
     findings: isVi ? 'Danh sách Lỗ hổng Đánh giá An ninh' : 'Security Findings',
     dashboard: 'Dashboard',
@@ -3658,6 +3661,7 @@ showPage = function(pageId, navEl) {
   if (pageId === 'threatmodel') runThreatProfiler();
   if (pageId === 'benchmark') loadOSSIntegrations();
   if (pageId === 'codescan') initCodeAndOSSPage();
+  if (pageId === 'rbst' && typeof initRbstPage === 'function') initRbstPage();
 };
 
 // Adaptive attack mode is handled natively inside executeScanJob

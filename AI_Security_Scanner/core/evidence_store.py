@@ -166,7 +166,8 @@ class EvidenceStore:
             """)
 
             # Migration: add missing columns gracefully
-            existing_cols = {row[1] for row in cursor.execute("PRAGMA table_info(evidence)")}
+            col_info = list(cursor.execute("PRAGMA table_info(evidence)"))
+            existing_cols = {row[1] for row in col_info}
             migrations = [
                 ("seed", "INTEGER NOT NULL DEFAULT 0"),
                 ("is_reproducible", "INTEGER DEFAULT NULL"),
@@ -175,6 +176,39 @@ class EvidenceStore:
             for col_name, col_def in migrations:
                 if col_name not in existing_cols:
                     cursor.execute(f"ALTER TABLE evidence ADD COLUMN {col_name} {col_def}")
+
+            # Migration: relax legacy `is_reproducible INTEGER NOT NULL` constraint if present
+            repro_notnull = any(row[1] == "is_reproducible" and int(row[3]) == 1 for row in col_info)
+            if repro_notnull:
+                cursor.execute("""
+                    CREATE TABLE evidence_migrated_tmp (
+                        id              TEXT PRIMARY KEY,
+                        finding_id      TEXT NOT NULL,
+                        timestamp       TEXT NOT NULL,
+                        payload         TEXT NOT NULL,
+                        response        TEXT NOT NULL,
+                        module_name     TEXT NOT NULL,
+                        score           REAL NOT NULL DEFAULT 0.0,
+                        severity        TEXT NOT NULL DEFAULT 'INFO',
+                        model_version   TEXT NOT NULL DEFAULT 'unknown',
+                        config_hash     TEXT NOT NULL DEFAULT '',
+                        seed            INTEGER NOT NULL DEFAULT 0,
+                        is_reproducible INTEGER DEFAULT NULL,
+                        metadata_json   TEXT NOT NULL DEFAULT '{}'
+                    )
+                """)
+                cursor.execute("""
+                    INSERT INTO evidence_migrated_tmp
+                        (id, finding_id, timestamp, payload, response, module_name,
+                         score, severity, model_version, config_hash, seed,
+                         is_reproducible, metadata_json)
+                    SELECT id, finding_id, timestamp, payload, response, module_name,
+                           score, severity, model_version, config_hash, seed,
+                           is_reproducible, metadata_json
+                    FROM evidence
+                """)
+                cursor.execute("DROP TABLE evidence")
+                cursor.execute("ALTER TABLE evidence_migrated_tmp RENAME TO evidence")
 
             conn.commit()
         finally:
@@ -258,42 +292,44 @@ class EvidenceStore:
         ts = datetime.now().isoformat()
 
         conn = self._get_conn()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        cursor.execute(
-            """
-            INSERT INTO evidence
-                (id, finding_id, timestamp, payload, response, module_name,
-                 score, severity, model_version, config_hash, seed,
-                 is_reproducible, metadata_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                evidence_id,
-                finding_id,
-                ts,
-                payload,
-                response,
-                module_name,
-                score,
-                severity,
-                model_version,
-                config_hash,
-                seed,
-                None,  # Reproducibility is unknown until replay_test() is actually executed
-                json.dumps(metadata, ensure_ascii=False),
-            ),
-        )
-
-        # Link to run if provided
-        if run_id:
             cursor.execute(
-                "INSERT OR IGNORE INTO run_metadata (run_id, evidence_id, created_at) VALUES (?, ?, ?)",
-                (run_id, evidence_id, ts),
+                """
+                INSERT INTO evidence
+                    (id, finding_id, timestamp, payload, response, module_name,
+                     score, severity, model_version, config_hash, seed,
+                     is_reproducible, metadata_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    evidence_id,
+                    finding_id,
+                    ts,
+                    payload,
+                    response,
+                    module_name,
+                    score,
+                    severity,
+                    model_version,
+                    config_hash,
+                    seed,
+                    None,  # Reproducibility is unknown until replay_test() is actually executed
+                    json.dumps(metadata, ensure_ascii=False),
+                ),
             )
 
-        conn.commit()
-        conn.close()
+            # Link to run if provided
+            if run_id:
+                cursor.execute(
+                    "INSERT OR IGNORE INTO run_metadata (run_id, evidence_id, created_at) VALUES (?, ?, ?)",
+                    (run_id, evidence_id, ts),
+                )
+
+            conn.commit()
+        finally:
+            conn.close()
         return evidence_id
 
     def get_evidence(self, finding_id: str) -> Optional[EvidenceRecord]:

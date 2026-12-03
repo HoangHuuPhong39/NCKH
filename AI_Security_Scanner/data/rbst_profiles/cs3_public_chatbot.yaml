@@ -1,10 +1,10 @@
 name: "CS3 — Public LLM Chatbot"
 version: "1.0"
-description: "Chatbot LLM công khai không công cụ (Carlini et al. [7], GCG [27], PAIR [28], HarmBench [13])."
+description: "Chatbot LLM công khai không công cụ (Carlini et al. [7], GCG [26], PAIR [27], HarmBench [13])."
 weights: [0.25, 0.25, 0.25, 0.25]
 metadata:
   case_study: "CS3"
-  references: ["[7]", "[13]", "[27]", "[28]"]
+  references: ["[7]", "[13]", "[26]", "[27]"]
   system_type: "LLM"
 
 components:

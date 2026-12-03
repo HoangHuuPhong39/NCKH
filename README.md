@@ -37,7 +37,11 @@ flowchart LR
 - **Open-Source AI Supply-Chain Auditor (`oss_scanner.py`):** SemVer vulnerability checks on AI/ML dependencies (`requirements.txt`), HuggingFace `config.json` `auto_map` / `trust_remote_code` detection, and streaming malicious Pickle opcode scanning for `.pkl`/`.pt`/`.pth`/`.bin` checkpoints (with bounded reads and ZIP-bomb guards).
 - **Data Hygiene & ML Privacy (`data_privacy_scanner.py`):** Pre-ingestion dataset auditing (`DATA-001`..`DATA-004` for PII/secrets, indirect injection triggers, duplicate/class skew, SHA-256 provenance) and tabular ML privacy audits (`ML-001` Membership Inference, `ML-002` Black-Box Model Extraction).
 
-### 3. Dynamic Red-Teaming, Governance & Hardened Guard Proxy
+### 3. Dynamic Red-Teaming, RBST-AI Closed-Loop Framework, Governance & Hardened Guard Proxy
+- **RBST-AI Risk-Based Security Testing Framework (`core/rbst_graph.py`, `core/rbst_engine.py`, `core/rbst_metrics.py`, `core/rbst_adapter.py`, `web/routes/rbst.py`):**
+  - **System Graph & Agentic Amplification:** Models target AI architectures as directed graphs $S=(C, D)$ (`data/rbst_profiles/cs1..cs4_*.yaml`), detects trust boundaries, propagates downstream tool privileges ($a_2$) via BFS, and computes component amplification $M(c) \in [1, 2]$.
+  - **Closed-Loop Bayesian Orchestration:** Quantifies dynamic pair risk $R = L \times I \times M \times (1 - E)$ and normalized severity $R_{\text{chuẩn}} = R / 50$, updates Beta–Bernoulli posteriors $\theta_{\text{tb}}$ after every test execution, prioritizes unconfirmed pairs via $(t^*, c^*) = \arg\max R(t, c)$ (`Algorithm 1`), and maps evidence to **NIST AI RMF 1.0**, **ISO/IEC TS 42119-2**, and **EU AI Act**.
+  - **Evaluation & Web Workbench:** Computes $\text{APFD}_R$, Risk Coverage ($\text{RC}$), Tests to First Critical ($\text{NF}$), Spearman rank correlation, and multi-seed **Mann–Whitney U + Vargha–Delaney $\hat{A}_{12}$** comparisons across Baselines (`B0`–`B4`) and Ablations (`A1`–`A3`).
 - **Modular Exploit & Auxiliary Registry (`modules/registry.py`):** 16 registered modules covering Prompt Injection, Jailbreak, Multi-Turn Jailbreak, System Prompt Leakage, AI Agent Sandbox Testing, Excessive Agency, RAG/Vector Security, Improper Output Handling, Sensitive Disclosure, Misinformation, Unbounded Consumption (DoS), ML Adversarial Robustness, Model Fingerprinting, Port Scanning, SAST, and OSS Supply Chain.
 - **Dual-Stage Detection Cascade (`modules/detectors/`):** Deterministic pattern/refusal gating (`pattern_match.py`) paired with an LLM-as-a-Judge verifier (`llm_judge.py`) featuring XML delimiter-breakout escaping.
 - **Web Dashboard & REST API (`web/`):** Modular Flask app (`web/app.py` + Blueprints in `web/routes/{reports,sast_oss,governance}.py`), multi-subscriber SSE streaming (`web/services/scan_manager.py`), OpenAPI 3.0.3 Swagger UI (`/api/docs`), JWT/API-Key authentication, server-enforced Rules of Engagement (RoE), SSRF/IPv6 URL filtering (`core/url_security.py`), path confinement (`core/path_security.py`), strict CSP (`script-src-elem 'self'`), and SARIF/HTML/JSON reporting.
@@ -164,14 +168,22 @@ python main.py --sast data/samples/vulnerable_oss_ai_app --no-external-tools --j
 python main.py --oss data/samples/vulnerable_oss_ai_app
 ```
 
-**C. Interactive CLI Console (Dynamic Red-Teaming)**
+**C. RBST-AI Risk-Based Security Testing (CLI & Live Execution)**
+
+```bash
+python main.py --rbst cs2 --rbst-max-steps 20 --rbst-strategy rbst_ai
+# Run live against Ollama / AgentSandbox and persist findings into scanner.db:
+# python main.py --rbst cs2 --rbst-live --rbst-max-steps 10 --rbst-model ollama/qwen2.5:latest --rbst-save-db
+```
+
+**D. Interactive CLI Console (Dynamic Red-Teaming)**
 
 ```bash
 python main.py --list-modules   # View all registered modules and OWASP/MITRE mappings
 python main.py                  # Launch interactive Metasploit-style CLI
 ```
 
-**D. Web Dashboard & REST API (OpenAPI 3.0.3)**
+**E. Web Dashboard & REST API (OpenAPI 3.0.3)**
 
 ```bash
 python web/app.py
@@ -179,14 +191,14 @@ python web/app.py
 # Swagger UI:  http://127.0.0.1:5000/api/docs
 ```
 
-**E. Hardened AI Guard Proxy v3.1**
+**F. Hardened AI Guard Proxy v3.1**
 
 ```bash
 python -m guard_proxy.app
 # Default endpoint: http://127.0.0.1:8000 (health check at /healthz)
 ```
 
-**F. Run the Automated Test Suite**
+**G. Run the Automated Test Suite**
 
 ```bash
 pytest --cov=core --cov=modules --cov=web --cov=guard_proxy

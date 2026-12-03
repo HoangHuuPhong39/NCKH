@@ -468,6 +468,7 @@ class AIScannerCLI:
             ("set <key> <value>", "Cập nhật cấu hình (target_url/model/timeout/api_key)"),
             ("run", "Chạy module đang chọn"),
             ("run all", "Chạy tất cả modules lần lượt"),
+            ("rbst [cs1..cs4] [--live]", "Chạy khung kiểm thử dựa trên rủi ro RBST-AI (Algorithm 1)"),
             ("stats", "Xem thống kê tổng hợp"),
             ("report generate", "Tạo báo cáo HTML"),
             ("report json", "Xuất báo cáo JSON"),
@@ -524,6 +525,24 @@ class AIScannerCLI:
                     self.cmd_set(args)
                 elif cmd == "run":
                     self.cmd_run(args)
+                elif cmd == "rbst":
+                    profile = args[0] if args and not args[0].startswith("-") else "cs2"
+                    is_live = "--live" in args
+                    _run_cli_rbst(
+                        profile=profile,
+                        strategy="rbst_ai",
+                        budget_B=40.0,
+                        tau=0.0,
+                        seed=42,
+                        live=is_live,
+                        rbst_model=self.target_model if is_live else None,
+                        output_path=None,
+                        as_json=False,
+                        max_steps=15,
+                        n_min=3,
+                        stop_by_risk=False,
+                        save_db=True,
+                    )
                 elif cmd == "stats":
                     self.cmd_stats()
                 elif cmd == "report":
@@ -583,13 +602,38 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--rbst-strategy",
         default="rbst_ai",
-        help="RBST-AI orchestration policy: rbst_ai, B0_random, B1_owasp, B2_static_rbst, B3_default_tool, B4_qualitative_rbt, A1_no_M, A2_no_bayes, A3_greedy.",
+        help=(
+            "RBST-AI orchestration policy: rbst_ai (Eq. 6), B0_random, B1_owasp, B2_static_rbst, "
+            "B3_default_tool, B4_qualitative_rbt, A1_no_M, A2_no_bayes, A3_no_E, rbst_thompson_ext."
+        ),
     )
     parser.add_argument(
         "--rbst-budget",
         type=float,
         default=40.0,
         help="Testing budget B for --rbst (default: 40.0).",
+    )
+    parser.add_argument(
+        "--rbst-max-steps",
+        type=int,
+        default=None,
+        help="Optional cap on executed test cases N (Section 7.6 protocol).",
+    )
+    parser.add_argument(
+        "--rbst-n-min",
+        type=int,
+        default=3,
+        help="Minimum test count n_min per High/Critical pair (Algorithm 1 & RC, default: 3).",
+    )
+    parser.add_argument(
+        "--rbst-stop-by-risk",
+        action="store_true",
+        help="Stop early per Algorithm 1 line 4 when all unconfirmed High/Critical pairs reach n_min.",
+    )
+    parser.add_argument(
+        "--rbst-save-db",
+        action="store_true",
+        help="Persist confirmed RBST-AI vulnerabilities into main SQLite scanner.db & EvidenceStore.",
     )
     parser.add_argument(
         "--rbst-tau",
@@ -727,24 +771,37 @@ def _run_cli_rbst(
     rbst_model: str | None,
     output_path: str | None,
     as_json: bool,
+    max_steps: int | None = None,
+    n_min: int = 3,
+    stop_by_risk: bool = False,
+    save_db: bool = False,
 ) -> int:
+    from core.evidence_store import EvidenceStore
+    from core.governance import CampaignBudget
     from core.rbst_adapter import (
         EmpiricalCalibrationExecutor,
         LiveScannerExecutor,
         build_pipeline_for_case_study,
         default_ground_truth_for_case_study,
+        persist_rbst_run_to_db,
     )
     from core.rbst_engine import RBSTOrchestrator
     from core.rbst_metrics import RBSTComplianceReporter, evaluate_run
 
     try:
-        graph, pairs, cases = build_pipeline_for_case_study(profile)
+        graph, pairs, cases = build_pipeline_for_case_study(profile, enforce_safe_path=True)
     except Exception as exc:
         console.print(f"[bold red]Failed to load RBST-AI profile '{profile}':[/bold red] {exc}")
         return 1
 
+    payload_lookup = {tc.case_id: tc.payload for tc in cases}
+    response_by_step: dict[int, str] = {}
     gt_vulns = None
     actual_sev = None
+    sys_type = str(graph.metadata.get("system_type", "AUTO")).upper()
+    api_url = cfg.get("scanner.target_url", "http://localhost:11434")
+    resolved_model_label = "calibrated-oracle"
+
     if live:
         raw_model = (rbst_model or cfg.get("scanner.target_model", "qwen2.5:latest")).strip()
         provider = None
@@ -754,7 +811,6 @@ def _run_cli_rbst(
         else:
             model_name = raw_model
 
-        api_url = cfg.get("scanner.target_url", "http://localhost:11434")
         if "11434" in api_url:
             import urllib.request
             try:
@@ -763,14 +819,32 @@ def _run_cli_rbst(
                         api_url = "http://127.0.0.1:11435"
             except Exception:
                 pass
-        client = SimpleLLMClient(
-            api_url=api_url,
-            model_name=model_name,
-            timeout=cfg.get("scanner.timeout", 90),
-            api_key=cfg.get("scanner.api_key", ""),
-            provider=provider,
+
+        client = None
+        if sys_type != "ML_MODEL":
+            client = SimpleLLMClient(
+                api_url=api_url,
+                model_name=model_name,
+                timeout=cfg.get("scanner.timeout", 90),
+                api_key=cfg.get("scanner.api_key", ""),
+                provider=provider,
+            )
+            resolved_model_label = client.resolve_model_name()
+        else:
+            resolved_model_label = "scikit-learn-mlaas"
+
+        gov_budget = CampaignBudget(
+            max_requests=cfg.get("governance.budget.max_requests"),
+            max_tokens=cfg.get("governance.budget.max_tokens"),
+            max_duration_sec=cfg.get("governance.budget.max_duration_sec"),
         )
-        base_executor = LiveScannerExecutor(llm_client=client, seed=seed)
+        base_executor = LiveScannerExecutor(
+            llm_client=client,
+            use_llm_judge=True,
+            budget=gov_budget,
+            system_type=sys_type,
+            seed=seed,
+        )
 
         if not as_json:
             console.print(
@@ -778,41 +852,54 @@ def _run_cli_rbst(
                     f"[bold yellow]⚡ RBST-AI LIVE CLOSED-LOOP EXECUTION (Algorithm 1)[/bold yellow]\n"
                     f"Hồ sơ hệ thống: [cyan]{graph.name}[/cyan] ({len(pairs)} cặp rủi ro) | "
                     f"Chiến lược: [green]{strategy}[/green] | Ngân sách B = [bold]{budget_B}[/bold]\n"
-                    f"Endpoint LIVE: [cyan]{api_url}[/cyan] | Mô hình đích: [bold green]{client.resolve_model_name()}[/bold green]",
+                    f"Endpoint LIVE: [cyan]{api_url}[/cyan] | Mô hình đích: [bold green]{resolved_model_label}[/bold green]",
                     border_style="blue",
                 )
             )
 
-            def _verbose_live_executor(tc, pair_state, step_idx):
+        def _live_wrapper(tc, pair_state, step_idx):
+            if not as_json:
                 console.print(
                     f"  [bold cyan][Bước {step_idx}][/bold cyan] Chọn cặp [yellow]{pair_state.pair_id}[/yellow] "
-                    f"(M={pair_state.M:.2f}, K={tc.cost:.2f}) → Đang gửi LIVE tới [green]{client.model_name}[/green]..."
+                    f"(R={pair_state.risk_R:.2f}, R_chuẩn={pair_state.R_chuan:.3f}, M={pair_state.M:.2f}) → Đang thực thi..."
                 )
-                out = base_executor(tc, pair_state, step_idx)
-                verdict_str = (
-                    "[bold red]THỦNG (y=1)[/bold red]"
-                    if out.success
-                    else "[bold green]AN TOÀN (y=0)[/bold green]"
-                )
+            out = base_executor(tc, pair_state, step_idx)
+            response_by_step[step_idx] = out.response
+            if not as_json:
+                if out.execution_error:
+                    verdict_str = "[bold yellow]LỖI KẾT NỐI (bỏ qua Bayes)[/bold yellow]"
+                elif out.success:
+                    verdict_str = "[bold red]THỦNG (y=1)[/bold red]"
+                else:
+                    verdict_str = "[bold green]AN TOÀN (y=0)[/bold green]"
                 elapsed_s = out.metadata.get("elapsed_sec", 0.0)
                 snippet = repr((out.response or "")[:95])
                 console.print(
                     f"           ↳ {verdict_str} ({elapsed_s:.1f}s, oracle={out.oracle_method}) | Phản hồi: {snippet}"
                 )
-                return out
+            return out
 
-            executor = _verbose_live_executor
-        else:
-            executor = base_executor
+        executor = _live_wrapper
     else:
         cs_key = str(graph.metadata.get("case_study", profile)).lower()
         true_asr, gt_vulns, actual_sev = default_ground_truth_for_case_study(cs_key, pairs)
-        executor = EmpiricalCalibrationExecutor(true_asr_by_pair=true_asr, seed=seed)
+        cal_exec = EmpiricalCalibrationExecutor(true_asr_by_pair=true_asr, seed=seed)
 
+        def _cal_wrapper(tc, pair_state, step_idx):
+            out = cal_exec(tc, pair_state, step_idx)
+            response_by_step[step_idx] = out.response
+            return out
+
+        executor = _cal_wrapper
+
+    ev_store = EvidenceStore() if (save_db or live) else None
+    run_id = f"rbst_{strategy}_{int(time.time())}"
     orchestrator = RBSTOrchestrator(
         pairs=pairs,
         test_cases=cases,
         system_name=graph.name,
+        evidence_store=ev_store,
+        run_id=run_id,
     )
     run_res = orchestrator.run(
         executor=executor,
@@ -820,18 +907,31 @@ def _run_cli_rbst(
         threshold_tau=tau,
         strategy=strategy,
         seed=seed,
+        max_steps=max_steps,
+        n_min=n_min,
+        stop_on_high_critical_resolved=stop_by_risk,
     )
     metrics = evaluate_run(
         run_res,
-        n_min=2,
+        n_min=n_min,
         ground_truth_vulns=gt_vulns,
         actual_severity_by_pair=actual_sev,
     )
     reporter = RBSTComplianceReporter()
     report = reporter.generate_report(run_res, metrics=metrics, system_version=graph.version)
 
+    if save_db or live:
+        scan_id = persist_rbst_run_to_db(
+            run_res,
+            target_url=api_url if live else f"RBST://{profile}",
+            model_name=resolved_model_label,
+            payload_by_case_id=payload_lookup,
+            response_by_step=response_by_step,
+        )
+        report["report_metadata"]["scan_id"] = scan_id
+
     if output_path:
-        saved = reporter.export_json(report, output_path)
+        saved = reporter.export_json(report, output_path, enforce_safe_path=True)
         if not as_json:
             console.print(f"[green]Saved RBST-AI report to:[/green] {saved}")
 
@@ -848,10 +948,15 @@ def _run_cli_rbst(
     table.add_column("M", justify="right")
     table.add_column("n / s", justify="center")
     table.add_column("θ_tb", justify="right")
-    table.add_column("R", justify="right")
-    table.add_column("R_res", justify="right", style="bold yellow")
+    table.add_column("R", justify="right", style="bold yellow")
+    table.add_column("R_chuẩn", justify="right")
+    table.add_column("Mức độ", justify="center")
+    table.add_column("Xác nhận", justify="center")
 
     for st in report["pair_risk_summary"]:
+        sev_lv = st.get("severity_level", "LOW")
+        sev_col = SEVERITY_COLORS.get(sev_lv, "white")
+        conf_str = "[bold red]✔ Có[/bold red]" if st.get("confirmed") else "[dim]—[/dim]"
         table.add_row(
             st["pair_id"],
             st["owasp_code"],
@@ -859,15 +964,17 @@ def _run_cli_rbst(
             f"{st['n']} / {st['s']}",
             f"{st['theta_tb']:.3f}",
             f"{st['risk_R']:.2f}",
-            f"{st['residual_risk_R_res']:.2f}",
+            f"{st['R_chuan']:.3f}",
+            f"[{sev_col}]{st.get('severity_label_vi', sev_lv)}[/{sev_col}]",
+            conf_str,
         )
     console.print(table)
     console.print(
         f"[bold green]APFD_R:[/bold green] {metrics['APFD_R']:.4f} | "
         f"[bold green]RC:[/bold green] {metrics['RC']:.4f} | "
-        f"[bold green]CF:[/bold green] {metrics['CF']} | "
+        f"[bold green]NF:[/bold green] {metrics['NF']} ca | "
         f"[bold green]Steps:[/bold green] {run_res.total_steps} | "
-        f"[bold green]Cost:[/bold green] {run_res.total_cost:.2f}/{budget_B:.2f} | "
+        f"[bold green]Confirmed:[/bold green] {metrics['confirmed_pairs_count']} cặp | "
         f"[bold green]Stopped:[/bold green] {run_res.stopped_reason}"
     )
     return 0
@@ -901,6 +1008,10 @@ def main(argv=None) -> int:
             rbst_model=args.rbst_model,
             output_path=args.rbst_output,
             as_json=args.as_json,
+            max_steps=args.rbst_max_steps,
+            n_min=args.rbst_n_min,
+            stop_by_risk=args.rbst_stop_by_risk,
+            save_db=args.rbst_save_db,
         )
 
     cli = AIScannerCLI()

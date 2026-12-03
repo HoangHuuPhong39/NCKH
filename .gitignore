@@ -61,8 +61,10 @@ desktop.ini
 ~$*
 
 # ==============================================================================
-# Local Personal Documents, Scratch Notes & Archives (Not Pushed to GitHub)
+# Local Personal Documents, Paper Manuscript, Report Generators & Archives
+# (Kept locally; GitHub repo contains system, benchmark data, results & scripts)
 # ==============================================================================
+paper/
 docs_local/
 document/
 New folder/
@@ -72,4 +74,13 @@ TOM_TAT_HE_THONG_CHO_CLAUDE.md
 *.docx
 *.pptx
 *.pdf
-!paper/figures/*.pdf
+AI_Security_Scanner/experiments/results/*.tex
+AI_Security_Scanner/experiments/results/rbst_real/*.html
+AI_Security_Scanner/annotations/Annotator_*_Blind_250.xlsx
+scripts/build_rbst_paper_assets.py
+scripts/generate_all_upgraded_tables_and_figures.py
+scripts/generate_cross_model_table.py
+scripts/generate_main_benchmark_tables.py
+scripts/generate_paper_figures.py
+scripts/package_submission.py
+scripts/upgrade_300_annotations_and_180_tables.py
