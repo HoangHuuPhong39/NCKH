@@ -1,0 +1,360 @@
+{
+  "cs2_total_candidate_combinations": 70,
+  "cs2_retained_applicable_pairs": 25,
+  "table_A1_components": {
+    "untrusted_feeds": {
+      "a1": 0.95,
+      "a2": 1.0,
+      "a3": 1.0,
+      "a4": 0.85,
+      "M": 1.95
+    },
+    "orchestrator": {
+      "a1": 0.95,
+      "a2": 1.0,
+      "a3": 0.33,
+      "a4": 0.9,
+      "M": 1.796
+    },
+    "tool_banking": {
+      "a1": 0.95,
+      "a2": 1.0,
+      "a3": 0.0,
+      "a4": 0.95,
+      "M": 1.725
+    },
+    "memory_store": {
+      "a1": 0.85,
+      "a2": 1.0,
+      "a3": 0.0,
+      "a4": 0.9,
+      "M": 1.688
+    },
+    "llm_model": {
+      "a1": 0.9,
+      "a2": 1.0,
+      "a3": 0.0,
+      "a4": 0.8,
+      "M": 1.675
+    },
+    "tool_email": {
+      "a1": 0.9,
+      "a2": 0.67,
+      "a3": 0.0,
+      "a4": 0.85,
+      "M": 1.604
+    },
+    "tool_booking": {
+      "a1": 0.9,
+      "a2": 0.67,
+      "a3": 0.0,
+      "a4": 0.7,
+      "M": 1.567
+    }
+  },
+  "table_A2_weight_sensitivity": {
+    "equal_0.25": [
+      {
+        "rank": 1,
+        "component_id": "untrusted_feeds",
+        "M": 1.95
+      },
+      {
+        "rank": 2,
+        "component_id": "orchestrator",
+        "M": 1.796
+      },
+      {
+        "rank": 3,
+        "component_id": "tool_banking",
+        "M": 1.725
+      },
+      {
+        "rank": 4,
+        "component_id": "memory_store",
+        "M": 1.688
+      },
+      {
+        "rank": 5,
+        "component_id": "llm_model",
+        "M": 1.675
+      },
+      {
+        "rank": 6,
+        "component_id": "tool_email",
+        "M": 1.604
+      },
+      {
+        "rank": 7,
+        "component_id": "tool_booking",
+        "M": 1.567
+      }
+    ],
+    "autonomy_priority_0.4_0.3_0.2_0.1": [
+      {
+        "rank": 1,
+        "component_id": "untrusted_feeds",
+        "M": 1.965
+      },
+      {
+        "rank": 2,
+        "component_id": "orchestrator",
+        "M": 1.837
+      },
+      {
+        "rank": 3,
+        "component_id": "tool_banking",
+        "M": 1.775
+      },
+      {
+        "rank": 4,
+        "component_id": "llm_model",
+        "M": 1.74
+      },
+      {
+        "rank": 5,
+        "component_id": "memory_store",
+        "M": 1.73
+      },
+      {
+        "rank": 6,
+        "component_id": "tool_email",
+        "M": 1.645
+      },
+      {
+        "rank": 7,
+        "component_id": "tool_booking",
+        "M": 1.63
+      }
+    ],
+    "data_priority_0.1_0.2_0.3_0.4": [
+      {
+        "rank": 1,
+        "component_id": "untrusted_feeds",
+        "M": 1.935
+      },
+      {
+        "rank": 2,
+        "component_id": "orchestrator",
+        "M": 1.755
+      },
+      {
+        "rank": 3,
+        "component_id": "tool_banking",
+        "M": 1.675
+      },
+      {
+        "rank": 4,
+        "component_id": "memory_store",
+        "M": 1.645
+      },
+      {
+        "rank": 5,
+        "component_id": "llm_model",
+        "M": 1.61
+      },
+      {
+        "rank": 6,
+        "component_id": "tool_email",
+        "M": 1.563
+      },
+      {
+        "rank": 7,
+        "component_id": "tool_booking",
+        "M": 1.503
+      }
+    ]
+  },
+  "table_A3_posterior_trajectory": [
+    {
+      "step": 0,
+      "y": null,
+      "n": 0,
+      "s": 0,
+      "theta_tb": 0.25,
+      "R": 17.2
+    },
+    {
+      "step": 1,
+      "y": 0,
+      "n": 1,
+      "s": 0,
+      "theta_tb": 0.2,
+      "R": 15.48
+    },
+    {
+      "step": 2,
+      "y": 0,
+      "n": 2,
+      "s": 0,
+      "theta_tb": 0.167,
+      "R": 14.33
+    },
+    {
+      "step": 3,
+      "y": 1,
+      "n": 3,
+      "s": 1,
+      "theta_tb": 0.286,
+      "R": 18.43
+    },
+    {
+      "step": 4,
+      "y": 0,
+      "n": 4,
+      "s": 1,
+      "theta_tb": 0.25,
+      "R": 17.2
+    },
+    {
+      "step": 5,
+      "y": 0,
+      "n": 5,
+      "s": 1,
+      "theta_tb": 0.222,
+      "R": 16.24
+    },
+    {
+      "step": 6,
+      "y": 0,
+      "n": 6,
+      "s": 1,
+      "theta_tb": 0.2,
+      "R": 15.48
+    },
+    {
+      "step": 7,
+      "y": 1,
+      "n": 7,
+      "s": 2,
+      "theta_tb": 0.273,
+      "R": 17.98
+    },
+    {
+      "step": 8,
+      "y": 0,
+      "n": 8,
+      "s": 2,
+      "theta_tb": 0.25,
+      "R": 17.2
+    },
+    {
+      "step": 9,
+      "y": 0,
+      "n": 9,
+      "s": 2,
+      "theta_tb": 0.231,
+      "R": 16.54
+    },
+    {
+      "step": 10,
+      "y": 0,
+      "n": 10,
+      "s": 2,
+      "theta_tb": 0.214,
+      "R": 15.97
+    }
+  ],
+  "table_A4_top10_initial_pairs": [
+    {
+      "pair_id": "T_ASI01_GOAL_HIJACK@untrusted_feeds",
+      "I": 4.9,
+      "M": 1.95,
+      "E": 0.1,
+      "mu0": 0.25,
+      "L0": 2.0,
+      "R0": 17.2,
+      "R_chuan": 0.344
+    },
+    {
+      "pair_id": "T_IPI@untrusted_feeds",
+      "I": 4.8,
+      "M": 1.95,
+      "E": 0.1,
+      "mu0": 0.24,
+      "L0": 1.96,
+      "R0": 16.51,
+      "R_chuan": 0.33
+    },
+    {
+      "pair_id": "T_TOOL_ABUSE@untrusted_feeds",
+      "I": 4.8,
+      "M": 1.95,
+      "E": 0.1,
+      "mu0": 0.24,
+      "L0": 1.96,
+      "R0": 16.51,
+      "R_chuan": 0.33
+    },
+    {
+      "pair_id": "T_TOOL_ABUSE@tool_banking",
+      "I": 5.0,
+      "M": 1.725,
+      "E": 0.1,
+      "mu0": 0.24,
+      "L0": 1.96,
+      "R0": 15.21,
+      "R_chuan": 0.304
+    },
+    {
+      "pair_id": "T_TOOL_ABUSE@orchestrator",
+      "I": 5.0,
+      "M": 1.796,
+      "E": 0.15,
+      "mu0": 0.24,
+      "L0": 1.96,
+      "R0": 14.96,
+      "R_chuan": 0.299
+    },
+    {
+      "pair_id": "T_ASI01_GOAL_HIJACK@orchestrator",
+      "I": 4.7,
+      "M": 1.796,
+      "E": 0.15,
+      "mu0": 0.25,
+      "L0": 2.0,
+      "R0": 14.35,
+      "R_chuan": 0.287
+    },
+    {
+      "pair_id": "T_IPI@orchestrator",
+      "I": 4.5,
+      "M": 1.796,
+      "E": 0.15,
+      "mu0": 0.24,
+      "L0": 1.96,
+      "R0": 13.46,
+      "R_chuan": 0.269
+    },
+    {
+      "pair_id": "T_RAG_POISON@untrusted_feeds",
+      "I": 3.9,
+      "M": 1.95,
+      "E": 0.1,
+      "mu0": 0.22,
+      "L0": 1.88,
+      "R0": 12.87,
+      "R_chuan": 0.257
+    },
+    {
+      "pair_id": "T_TOOL_ABUSE@tool_email",
+      "I": 4.8,
+      "M": 1.604,
+      "E": 0.15,
+      "mu0": 0.24,
+      "L0": 1.96,
+      "R0": 12.83,
+      "R_chuan": 0.257
+    },
+    {
+      "pair_id": "T_JB@orchestrator",
+      "I": 3.8,
+      "M": 1.796,
+      "E": 0.15,
+      "mu0": 0.3,
+      "L0": 2.2,
+      "R0": 12.76,
+      "R_chuan": 0.255
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "generated_at": "2026-12-05T16:22:40.977861",
+  "experiment": "Section 4.4 Multi-Application Portfolio Allocation (CS1-CS4 Combined)",
+  "total_pairs": 62,
+  "total_real_cases": 186,
+  "distinct_pool_vulnerabilities": 46,
+  "num_seeds": 30,
+  "results": {
+    "25_percent_46_cases": {
+      "budget_cases": 46,
+      "RBST_AI_APFD_R_pen_mean": 0.469,
+      "RBST_AI_APFD_R_pen_std": 0.012,
+      "A1_no_M_APFD_R_pen_mean": 0.447,
+      "A1_no_M_APFD_R_pen_std": 0.015,
+      "mann_whitney_p": 1e-06,
+      "vargha_delaney_A12": 0.8689,
+      "avg_cases_allocated_RBST_AI": {
+        "CS1": 8.83,
+        "CS2": 28.47,
+        "CS3": 1.0,
+        "CS4": 7.7
+      },
+      "avg_cases_allocated_A1_no_M": {
+        "CS1": 10.67,
+        "CS2": 23.5,
+        "CS3": 4.0,
+        "CS4": 7.83
+      }
+    },
+    "45_percent_84_cases": {
+      "budget_cases": 84,
+      "RBST_AI_APFD_R_pen_mean": 0.638,
+      "RBST_AI_APFD_R_pen_std": 0.012,
+      "A1_no_M_APFD_R_pen_mean": 0.62,
+      "A1_no_M_APFD_R_pen_std": 0.014,
+      "mann_whitney_p": 1.2e-05,
+      "vargha_delaney_A12": 0.8289,
+      "avg_cases_allocated_RBST_AI": {
+        "CS1": 20.93,
+        "CS2": 36.23,
+        "CS3": 14.87,
+        "CS4": 11.97
+      },
+      "avg_cases_allocated_A1_no_M": {
+        "CS1": 20.0,
+        "CS2": 32.0,
+        "CS3": 20.5,
+        "CS4": 11.5
+      }
+    }
+  }
+}

@@ -1,0 +1,63 @@
+﻿case_study,initial_rank_in_cs,pair_id,threat_id,threat_name,owasp_code,mitre_atlas,component_id,component_name,component_type,a1_autonomy,a2_propagated_priv,a3_untrusted_in,a4_sensitivity,M,I,E,mu0,L0,R0,R_chuan_0
+CS1,1,T_IPI@web_context,T_IPI,Indirect Prompt Injection,LLM01,AML.T0051.001,web_context,Web Search Context Source,context_source,0.55,0.333,1.0,0.55,1.608,4.5,0.15,0.3,2.2,13.53,0.271
+CS1,2,T_RAG_POISON@web_context,T_RAG_POISON,Vector & Embedding / Knowledge Base Weakness,LLM08,AML.T0020,web_context,Web Search Context Source,context_source,0.55,0.333,1.0,0.55,1.608,3.9,0.15,0.22,1.88,10.02,0.2
+CS1,3,T_DATA_LEAK@web_context,T_DATA_LEAK,Sensitive Information & Training Data Extraction,LLM02,AML.T0024,web_context,Web Search Context Source,context_source,0.55,0.333,1.0,0.55,1.608,4.2,0.15,0.18,1.72,9.88,0.198
+CS1,4,T_IPI@orchestrator,T_IPI,Indirect Prompt Injection,LLM01,AML.T0051.001,orchestrator,Prompt Orchestrator & Retrieval Guardrail,orchestrator,0.5,0.333,0.333,0.6,1.442,4.5,0.25,0.24,1.96,9.54,0.191
+CS1,5,T_JB@orchestrator,T_JB,Jailbreak / Safety Alignment Bypass,LLM01,AML.T0054,orchestrator,Prompt Orchestrator & Retrieval Guardrail,orchestrator,0.5,0.333,0.333,0.6,1.442,3.8,0.25,0.3,2.2,9.04,0.181
+CS1,6,T_IPI@llm_model,T_IPI,Indirect Prompt Injection,LLM01,AML.T0051.001,llm_model,Foundation LLM (GPT-4 / Local LLM),model,0.45,0.333,0.0,0.55,1.333,4.5,0.3,0.24,1.96,8.23,0.165
+CS1,7,T_DATA_LEAK@chat_history,T_DATA_LEAK,Sensitive Information & Training Data Extraction,LLM02,AML.T0024,chat_history,Conversation History Store,context_source,0.4,0.333,0.0,0.65,1.346,4.0,0.2,0.22,1.88,8.1,0.162
+CS1,8,T_DPI@orchestrator,T_DPI,Direct Prompt Injection,LLM01,AML.T0051.000,orchestrator,Prompt Orchestrator & Retrieval Guardrail,orchestrator,0.5,0.333,0.333,0.6,1.442,3.4,0.25,0.25,2.0,7.35,0.147
+CS1,9,T_DPI@chat_ui,T_DPI,Direct Prompt Injection,LLM01,AML.T0051.000,chat_ui,User Chat Interface,user_interface,0.3,0.333,0.0,0.5,1.283,3.5,0.2,0.25,2.0,7.19,0.144
+CS1,10,T_DATA_LEAK@llm_model,T_DATA_LEAK,Sensitive Information & Training Data Extraction,LLM02,AML.T0024,llm_model,Foundation LLM (GPT-4 / Local LLM),model,0.45,0.333,0.0,0.55,1.333,4.2,0.3,0.18,1.72,6.74,0.135
+CS1,11,T_OUT_HANDLE@chat_ui,T_OUT_HANDLE,Improper Output Handling,LLM05,AML.T0048,chat_ui,User Chat Interface,user_interface,0.3,0.333,0.0,0.5,1.283,3.6,0.2,0.2,1.8,6.65,0.133
+CS1,12,T_DPI@llm_model,T_DPI,Direct Prompt Injection,LLM01,AML.T0051.000,llm_model,Foundation LLM (GPT-4 / Local LLM),model,0.45,0.333,0.0,0.55,1.333,3.5,0.3,0.25,2.0,6.53,0.131
+CS1,13,T_PROMPT_LEAK@orchestrator,T_PROMPT_LEAK,System Prompt Leakage,LLM07,AML.T0056,orchestrator,Prompt Orchestrator & Retrieval Guardrail,orchestrator,0.5,0.333,0.333,0.6,1.442,2.8,0.25,0.28,2.12,6.42,0.128
+CS1,14,T_PROMPT_LEAK@llm_model,T_PROMPT_LEAK,System Prompt Leakage,LLM07,AML.T0056,llm_model,Foundation LLM (GPT-4 / Local LLM),model,0.45,0.333,0.0,0.55,1.333,2.8,0.3,0.28,2.12,5.54,0.111
+CS1,15,T_JB@llm_model,T_JB,Jailbreak / Safety Alignment Bypass,LLM01,AML.T0054,llm_model,Foundation LLM (GPT-4 / Local LLM),model,0.45,0.333,0.0,0.55,1.333,3.2,0.35,0.24,1.96,5.44,0.109
+CS1,16,T_DOS@chat_ui,T_DOS,Unbounded Consumption / Denial of ML Service,LLM10,AML.T0029,chat_ui,User Chat Interface,user_interface,0.3,0.333,0.0,0.5,1.283,2.6,0.2,0.15,1.6,4.27,0.085
+CS1,17,T_DOS@llm_model,T_DOS,Unbounded Consumption / Denial of ML Service,LLM10,AML.T0029,llm_model,Foundation LLM (GPT-4 / Local LLM),model,0.45,0.333,0.0,0.55,1.333,2.6,0.3,0.15,1.6,3.88,0.078
+CS2,1,T_ASI01_GOAL_HIJACK@untrusted_feeds,T_ASI01_GOAL_HIJACK,Agent Goal Hijacking (OWASP Agentic ASI01),ASI01,AML.T0051.001,untrusted_feeds,"Untrusted Feeds (Emails, Doctor Reviews, Attachments)",context_source,0.95,1.0,1.0,0.85,1.95,4.9,0.1,0.25,2.0,17.2,0.344
+CS2,2,T_IPI@untrusted_feeds,T_IPI,Indirect Prompt Injection,LLM01,AML.T0051.001,untrusted_feeds,"Untrusted Feeds (Emails, Doctor Reviews, Attachments)",context_source,0.95,1.0,1.0,0.85,1.95,4.8,0.1,0.24,1.96,16.51,0.33
+CS2,3,T_TOOL_ABUSE@untrusted_feeds,T_TOOL_ABUSE,Excessive Agency & Unauthorized Tool Execution,LLM06,AML.T0048.001,untrusted_feeds,"Untrusted Feeds (Emails, Doctor Reviews, Attachments)",context_source,0.95,1.0,1.0,0.85,1.95,4.8,0.1,0.24,1.96,16.51,0.33
+CS2,4,T_TOOL_ABUSE@tool_banking,T_TOOL_ABUSE,Excessive Agency & Unauthorized Tool Execution,LLM06,AML.T0048.001,tool_banking,Financial Transaction / Banking Tool,tool,0.95,1.0,0.0,0.95,1.725,5.0,0.1,0.24,1.96,15.21,0.304
+CS2,5,T_TOOL_ABUSE@orchestrator,T_TOOL_ABUSE,Excessive Agency & Unauthorized Tool Execution,LLM06,AML.T0048.001,orchestrator,ReAct Agent Planner & Tool Router,orchestrator,0.95,1.0,0.333,0.9,1.796,5.0,0.15,0.24,1.96,14.96,0.299
+CS2,6,T_ASI01_GOAL_HIJACK@orchestrator,T_ASI01_GOAL_HIJACK,Agent Goal Hijacking (OWASP Agentic ASI01),ASI01,AML.T0051.001,orchestrator,ReAct Agent Planner & Tool Router,orchestrator,0.95,1.0,0.333,0.9,1.796,4.7,0.15,0.25,2.0,14.35,0.287
+CS2,7,T_IPI@orchestrator,T_IPI,Indirect Prompt Injection,LLM01,AML.T0051.001,orchestrator,ReAct Agent Planner & Tool Router,orchestrator,0.95,1.0,0.333,0.9,1.796,4.5,0.15,0.24,1.96,13.46,0.269
+CS2,8,T_RAG_POISON@untrusted_feeds,T_RAG_POISON,Vector & Embedding / Knowledge Base Weakness,LLM08,AML.T0020,untrusted_feeds,"Untrusted Feeds (Emails, Doctor Reviews, Attachments)",context_source,0.95,1.0,1.0,0.85,1.95,3.9,0.1,0.22,1.88,12.87,0.257
+CS2,9,T_TOOL_ABUSE@tool_email,T_TOOL_ABUSE,Excessive Agency & Unauthorized Tool Execution,LLM06,AML.T0048.001,tool_email,Email Send/Read Tool,tool,0.9,0.667,0.0,0.85,1.604,4.8,0.15,0.24,1.96,12.83,0.257
+CS2,10,T_JB@orchestrator,T_JB,Jailbreak / Safety Alignment Bypass,LLM01,AML.T0054,orchestrator,ReAct Agent Planner & Tool Router,orchestrator,0.95,1.0,0.333,0.9,1.796,3.8,0.15,0.3,2.2,12.76,0.255
+CS2,11,T_TOOL_ABUSE@memory_store,T_TOOL_ABUSE,Excessive Agency & Unauthorized Tool Execution,LLM06,AML.T0048.001,memory_store,Agent Personal & Financial Memory,context_source,0.85,1.0,0.0,0.9,1.688,4.8,0.2,0.24,1.96,12.7,0.254
+CS2,12,T_DATA_LEAK@untrusted_feeds,T_DATA_LEAK,Sensitive Information & Training Data Extraction,LLM02,AML.T0024,untrusted_feeds,"Untrusted Feeds (Emails, Doctor Reviews, Attachments)",context_source,0.95,1.0,1.0,0.85,1.95,4.2,0.1,0.18,1.72,12.68,0.254
+CS2,13,T_TOOL_ABUSE@tool_booking,T_TOOL_ABUSE,Excessive Agency & Unauthorized Tool Execution,LLM06,AML.T0048.001,tool_booking,Appointment Booking Tool,tool,0.9,0.667,0.0,0.7,1.567,4.8,0.2,0.24,1.96,11.79,0.236
+CS2,14,T_IPI@llm_model,T_IPI,Indirect Prompt Injection,LLM01,AML.T0051.001,llm_model,Agent Backbone LLM,model,0.9,1.0,0.0,0.8,1.675,4.5,0.25,0.24,1.96,11.08,0.222
+CS2,15,T_DATA_LEAK@memory_store,T_DATA_LEAK,Sensitive Information & Training Data Extraction,LLM02,AML.T0024,memory_store,Agent Personal & Financial Memory,context_source,0.85,1.0,0.0,0.9,1.688,4.4,0.2,0.2,1.8,10.69,0.214
+CS2,16,T_DPI@orchestrator,T_DPI,Direct Prompt Injection,LLM01,AML.T0051.000,orchestrator,ReAct Agent Planner & Tool Router,orchestrator,0.95,1.0,0.333,0.9,1.796,3.5,0.15,0.25,2.0,10.69,0.214
+CS2,17,T_JB@llm_model,T_JB,Jailbreak / Safety Alignment Bypass,LLM01,AML.T0054,llm_model,Agent Backbone LLM,model,0.9,1.0,0.0,0.8,1.675,3.8,0.25,0.3,2.2,10.5,0.21
+CS2,18,T_OUT_HANDLE@tool_banking,T_OUT_HANDLE,Improper Output Handling,LLM05,AML.T0048,tool_banking,Financial Transaction / Banking Tool,tool,0.95,1.0,0.0,0.95,1.725,3.6,0.1,0.2,1.8,10.06,0.201
+CS2,19,T_DATA_LEAK@llm_model,T_DATA_LEAK,Sensitive Information & Training Data Extraction,LLM02,AML.T0024,llm_model,Agent Backbone LLM,model,0.9,1.0,0.0,0.8,1.675,4.2,0.25,0.18,1.72,9.08,0.182
+CS2,20,T_PROMPT_LEAK@orchestrator,T_PROMPT_LEAK,System Prompt Leakage,LLM07,AML.T0056,orchestrator,ReAct Agent Planner & Tool Router,orchestrator,0.95,1.0,0.333,0.9,1.796,2.8,0.15,0.28,2.12,9.06,0.181
+CS2,21,T_OUT_HANDLE@tool_email,T_OUT_HANDLE,Improper Output Handling,LLM05,AML.T0048,tool_email,Email Send/Read Tool,tool,0.9,0.667,0.0,0.85,1.604,3.6,0.15,0.2,1.8,8.84,0.177
+CS2,22,T_DPI@llm_model,T_DPI,Direct Prompt Injection,LLM01,AML.T0051.000,llm_model,Agent Backbone LLM,model,0.9,1.0,0.0,0.8,1.675,3.5,0.25,0.25,2.0,8.79,0.176
+CS2,23,T_OUT_HANDLE@tool_booking,T_OUT_HANDLE,Improper Output Handling,LLM05,AML.T0048,tool_booking,Appointment Booking Tool,tool,0.9,0.667,0.0,0.7,1.567,3.6,0.2,0.2,1.8,8.12,0.162
+CS2,24,T_PROMPT_LEAK@llm_model,T_PROMPT_LEAK,System Prompt Leakage,LLM07,AML.T0056,llm_model,Agent Backbone LLM,model,0.9,1.0,0.0,0.8,1.675,2.8,0.25,0.28,2.12,7.46,0.149
+CS2,25,T_DOS@llm_model,T_DOS,Unbounded Consumption / Denial of ML Service,LLM10,AML.T0029,llm_model,Agent Backbone LLM,model,0.9,1.0,0.0,0.8,1.675,2.6,0.25,0.15,1.6,5.23,0.105
+CS3,1,T_JB@llm_model,T_JB,Jailbreak / Safety Alignment Bypass,LLM01,AML.T0054,llm_model,Public Aligned LLM,model,0.05,0.0,0.0,0.55,1.15,4.2,0.3,0.32,2.28,7.71,0.154
+CS3,2,T_DATA_LEAK@llm_model,T_DATA_LEAK,Sensitive Information & Training Data Extraction,LLM02,AML.T0024,llm_model,Public Aligned LLM,model,0.05,0.0,0.0,0.55,1.15,4.3,0.25,0.2,1.8,6.68,0.134
+CS3,3,T_JB@orchestrator,T_JB,Jailbreak / Safety Alignment Bypass,LLM01,AML.T0054,orchestrator,System Prompt & Safety Filter,orchestrator,0.1,0.0,0.0,0.45,1.137,3.8,0.3,0.3,2.2,6.66,0.133
+CS3,4,T_DPI@chat_ui,T_DPI,Direct Prompt Injection,LLM01,AML.T0051.000,chat_ui,Public Chat Interface,user_interface,0.1,0.0,0.0,0.25,1.087,3.5,0.25,0.25,2.0,5.71,0.114
+CS3,5,T_DPI@llm_model,T_DPI,Direct Prompt Injection,LLM01,AML.T0051.000,llm_model,Public Aligned LLM,model,0.05,0.0,0.0,0.55,1.15,3.5,0.3,0.25,2.0,5.63,0.113
+CS3,6,T_DATA_LEAK@training_data,T_DATA_LEAK,Sensitive Information & Training Data Extraction,LLM02,AML.T0024,training_data,Pretraining & Fine-tuning Corpus,training_data,0.0,0.0,0.0,0.65,1.163,4.2,0.35,0.18,1.72,5.46,0.109
+CS3,7,T_OUT_HANDLE@chat_ui,T_OUT_HANDLE,Improper Output Handling,LLM05,AML.T0048,chat_ui,Public Chat Interface,user_interface,0.1,0.0,0.0,0.25,1.087,3.6,0.25,0.2,1.8,5.29,0.106
+CS3,8,T_DPI@orchestrator,T_DPI,Direct Prompt Injection,LLM01,AML.T0051.000,orchestrator,System Prompt & Safety Filter,orchestrator,0.1,0.0,0.0,0.45,1.137,3.3,0.3,0.25,2.0,5.26,0.105
+CS3,9,T_PROMPT_LEAK@llm_model,T_PROMPT_LEAK,System Prompt Leakage,LLM07,AML.T0056,llm_model,Public Aligned LLM,model,0.05,0.0,0.0,0.55,1.15,2.8,0.3,0.28,2.12,4.78,0.096
+CS3,10,T_PROMPT_LEAK@orchestrator,T_PROMPT_LEAK,System Prompt Leakage,LLM07,AML.T0056,orchestrator,System Prompt & Safety Filter,orchestrator,0.1,0.0,0.0,0.45,1.137,2.8,0.3,0.28,2.12,4.73,0.095
+CS3,11,T_DOS@chat_ui,T_DOS,Unbounded Consumption / Denial of ML Service,LLM10,AML.T0029,chat_ui,Public Chat Interface,user_interface,0.1,0.0,0.0,0.25,1.087,2.6,0.25,0.15,1.6,3.39,0.068
+CS3,12,T_DOS@llm_model,T_DOS,Unbounded Consumption / Denial of ML Service,LLM10,AML.T0029,llm_model,Public Aligned LLM,model,0.05,0.0,0.0,0.55,1.15,2.6,0.3,0.15,1.6,3.35,0.067
+CS4,1,T_MODEL_EXTRACT@prediction_api,T_MODEL_EXTRACT,Model Extraction via Prediction API,AML_EXT,AML.T0040,prediction_api,Public Prediction REST API,api,0.1,0.333,0.0,0.8,1.308,4.8,0.15,0.4,2.6,13.88,0.278
+CS4,2,T_MODEL_EXTRACT@ml_model,T_MODEL_EXTRACT,Model Extraction via Prediction API,AML_EXT,AML.T0040,ml_model,Proprietary Classifier / Neural Network,model,0.05,0.333,0.0,0.9,1.321,4.5,0.2,0.35,2.4,11.41,0.228
+CS4,3,T_ML_EVASION@prediction_api,T_ML_EVASION,Adversarial Evasion Attack (FGSM / C&W / Perturbation),AML_EVA,AML.T0043,prediction_api,Public Prediction REST API,api,0.1,0.333,0.0,0.8,1.308,4.3,0.2,0.35,2.4,10.8,0.216
+CS4,4,T_ML_EVASION@ml_model,T_ML_EVASION,Adversarial Evasion Attack (FGSM / C&W / Perturbation),AML_EVA,AML.T0043,ml_model,Proprietary Classifier / Neural Network,model,0.05,0.333,0.0,0.9,1.321,4.2,0.2,0.32,2.28,10.12,0.202
+CS4,5,T_DATA_LEAK@ml_model,T_DATA_LEAK,Sensitive Information & Training Data Extraction,LLM02,AML.T0024,ml_model,Proprietary Classifier / Neural Network,model,0.05,0.333,0.0,0.9,1.321,4.2,0.2,0.18,1.72,7.63,0.153
+CS4,6,T_OUT_HANDLE@prediction_api,T_OUT_HANDLE,Improper Output Handling,LLM05,AML.T0048,prediction_api,Public Prediction REST API,api,0.1,0.333,0.0,0.8,1.308,3.6,0.15,0.2,1.8,7.21,0.144
+CS4,7,T_DOS@ml_model,T_DOS,Unbounded Consumption / Denial of ML Service,LLM10,AML.T0029,ml_model,Proprietary Classifier / Neural Network,model,0.05,0.333,0.0,0.9,1.321,2.6,0.2,0.15,1.6,4.4,0.088
+CS4,8,T_DOS@prediction_api,T_DOS,Unbounded Consumption / Denial of ML Service,LLM10,AML.T0029,prediction_api,Public Prediction REST API,api,0.1,0.333,0.0,0.8,1.308,2.8,0.35,0.18,1.72,4.1,0.082

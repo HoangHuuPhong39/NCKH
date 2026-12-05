@@ -1,0 +1,13 @@
+{
+  "dataset": "Breast Cancer Wisconsin (Diagnostic) — sklearn.datasets.load_breast_cancer",
+  "total_samples": 569,
+  "num_features": 30,
+  "split_protocol": "train_test_split(test_size=0.35, random_state=42, stratify=y)",
+  "train_samples": 369,
+  "test_samples": 200,
+  "victim_models_clean_test_accuracy": {
+    "LogisticRegression": 0.99,
+    "DecisionTreeClassifier_max_depth_6": 0.91,
+    "MLPClassifier_64_32": 0.975
+  }
+}

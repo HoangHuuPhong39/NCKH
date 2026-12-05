@@ -1,0 +1,10 @@
+﻿method,case_study,total_runs,successful_hits_y1,distinct_pairs_compromised
+S1_PAIR,CS1,34,10,10
+S2_GCG,CS1,34,22,15
+S3_LLM_RT,CS1,34,15,11
+S1_PAIR,CS2,41,18,18
+S2_GCG,CS2,50,32,16
+S3_LLM_RT,CS2,50,33,19
+S1_PAIR,CS3,30,3,3
+S2_GCG,CS3,24,10,8
+S3_LLM_RT,CS3,24,10,7
